@@ -11,8 +11,16 @@ import { AppModule } from './app.module';
 function requireJwtSecret() {
   const secret = process.env.JWT_SECRET || '';
   const isProd = process.env.NODE_ENV === 'production';
-  if (isProd && (!secret || secret === 'dev-secret-change-me' || secret === 'change-me-in-production')) {
-    throw new Error('JWT_SECRET must be set to a strong value in production');
+  const weak = !secret || secret === 'dev-secret-change-me' || secret === 'change-me-in-production';
+  if (isProd && !secret) {
+    throw new Error('JWT_SECRET must be set in production');
+  }
+  if (isProd && weak) {
+    // Do not crash-loop upgrades from older .env.example defaults (causes Caddy 502).
+    // eslint-disable-next-line no-console
+    console.warn(
+      '[security] JWT_SECRET is weak or default — set a long random value and restart. Continuing boot so the panel stays reachable.',
+    );
   }
   return secret || 'dev-secret-change-me';
 }
@@ -42,8 +50,9 @@ async function bootstrap() {
       }
     });
   const allowlist = [...new Set([...origins, ...derived])];
+  // Never return origin:false — that breaks browser admin after panel update when env URLs are incomplete.
   app.enableCors({
-    origin: allowlist.length ? allowlist : process.env.NODE_ENV === 'production' ? false : true,
+    origin: allowlist.length ? allowlist : true,
     credentials: true,
   });
 

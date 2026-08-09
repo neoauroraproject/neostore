@@ -144,10 +144,40 @@ export class TicketsService {
   async listPlatform(userId: string) {
     const u = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!u || u.role !== 'super_admin') throw new UnauthorizedException('Super admin only');
-    return this.prisma.ticket.findMany({
-      include: { messages: { orderBy: { createdAt: 'asc' } }, customer: true },
+    const tickets = await this.prisma.ticket.findMany({
+      include: {
+        messages: { orderBy: { createdAt: 'asc' } },
+        customer: { select: { id: true, name: true, email: true, token: true } },
+      },
       orderBy: { updatedAt: 'desc' },
       take: 200,
+    });
+    const workspaceIds = [...new Set(tickets.map((t) => t.workspaceId).filter(Boolean))] as string[];
+    const workspaces = workspaceIds.length
+      ? await this.prisma.workspace.findMany({
+          where: { id: { in: workspaceIds } },
+          select: { id: true, name: true, slug: true, store: { select: { title: true, slug: true } } },
+        })
+      : [];
+    const wsMap = new Map(workspaces.map((w) => [w.id, w]));
+    return tickets.map((t) => {
+      const ws = t.workspaceId ? wsMap.get(t.workspaceId) : null;
+      return {
+        ...t,
+        workspace: ws
+          ? {
+              id: ws.id,
+              name: ws.store?.title || ws.name,
+              slug: ws.store?.slug || ws.slug,
+            }
+          : null,
+        requesterLabel:
+          t.kind === 'customer'
+            ? t.customer?.email || t.customer?.name || t.customer?.token || 'Customer'
+            : t.kind === 'seller'
+              ? ws?.store?.title || ws?.name || 'Seller'
+              : 'User',
+      };
     });
   }
 
