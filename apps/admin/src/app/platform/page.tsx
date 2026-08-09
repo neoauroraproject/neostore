@@ -42,8 +42,8 @@ const modules: {
     countKey: 'openTickets',
   },
   {
-    title: 'Extensions',
-    desc: 'Install and manage add-ons safely.',
+    title: 'Plugins',
+    desc: 'Upload ZIP packages and manage add-ons.',
     href: '/platform/extensions',
     icon: 'layers',
   },

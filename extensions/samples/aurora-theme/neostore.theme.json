@@ -1,0 +1,119 @@
+{
+  "id": "example.theme.aurora",
+  "name": "Aurora Sample",
+  "description": "Sample installed theme package for ZIP upload testing.",
+  "author": "NeoStore Examples",
+  "version": "1.0.0",
+  "compatibility": { "minCore": "0.5.0", "maxCore": "0.x" },
+  "layouts": ["home", "product"],
+  "sections": ["header", "hero", "products", "footer"],
+  "groups": [
+    { "id": "brand", "label": "Brand" },
+    { "id": "colors", "label": "Colors" },
+    { "id": "hero", "label": "Hero" }
+  ],
+  "schema": [
+    {
+      "key": "brand.logoUrl",
+      "type": "image",
+      "label": "Logo",
+      "group": "brand",
+      "context": "header",
+      "default": ""
+    },
+    {
+      "key": "brand.tagline",
+      "type": "text",
+      "label": "Tagline",
+      "group": "brand",
+      "context": "header",
+      "default": "Aurora sample theme"
+    },
+    {
+      "key": "colors.primary",
+      "type": "color",
+      "label": "Primary",
+      "group": "colors",
+      "context": "global",
+      "default": "#0f172a"
+    },
+    {
+      "key": "colors.accent",
+      "type": "color",
+      "label": "Accent",
+      "group": "colors",
+      "context": "global",
+      "default": "#0ea5e9"
+    },
+    {
+      "key": "colors.background",
+      "type": "color",
+      "label": "Background",
+      "group": "colors",
+      "context": "global",
+      "default": "#f8fafc"
+    },
+    {
+      "key": "colors.surface",
+      "type": "color",
+      "label": "Surface",
+      "group": "colors",
+      "context": "global",
+      "default": "#ffffff"
+    },
+    {
+      "key": "colors.text",
+      "type": "color",
+      "label": "Text",
+      "group": "colors",
+      "context": "global",
+      "default": "#0f172a"
+    },
+    {
+      "key": "hero.headline",
+      "type": "text",
+      "label": "Headline",
+      "group": "hero",
+      "context": "hero",
+      "default": "Welcome to Aurora"
+    },
+    {
+      "key": "hero.subhead",
+      "type": "textarea",
+      "label": "Subhead",
+      "group": "hero",
+      "context": "hero",
+      "default": "A sample theme installed from ZIP."
+    },
+    {
+      "key": "hero.ctaLabel",
+      "type": "text",
+      "label": "CTA label",
+      "group": "hero",
+      "context": "hero",
+      "default": "Shop now"
+    }
+  ],
+  "defaults": {
+    "brand": { "logoUrl": "", "tagline": "Aurora sample theme" },
+    "colors": {
+      "primary": "#0f172a",
+      "accent": "#0ea5e9",
+      "background": "#f8fafc",
+      "surface": "#ffffff",
+      "text": "#0f172a",
+      "muted": "#64748b",
+      "border": "#e2e8f0"
+    },
+    "hero": {
+      "enabled": true,
+      "headline": "Welcome to Aurora",
+      "subhead": "A sample theme installed from ZIP.",
+      "ctaLabel": "Shop now",
+      "style": "bold"
+    },
+    "header": { "showSearch": true, "nav": [] },
+    "homepage": { "showCategories": true, "showFeatured": true, "featuredMode": "featured" },
+    "footer": { "text": "Aurora sample" }
+  }
+}

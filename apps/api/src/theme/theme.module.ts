@@ -10,13 +10,17 @@ import {
   Put,
   Query,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { Prisma } from '@prisma/client';
 import {
   getThemeDefinition,
-  listThemeDefinitions,
+  findThemeDefinition,
   sanitizeThemeConfig,
   validateThemeConfig,
   deepMerge,
@@ -28,6 +32,7 @@ import { ExtensionsModule } from '../extensions/extensions.module';
 import { AuditService } from '../auth/audit.service';
 import { AuthModule } from '../auth/auth.module';
 import { resolveStoreTheme } from './resolve-helpers';
+import { ThemePackagesService } from './theme-packages.service';
 
 function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -40,17 +45,54 @@ export class ThemeEngineService {
     private readonly access: WorkspaceGuardService,
     private readonly host: ExtensionHost,
     private readonly audit: AuditService,
+    private readonly packages: ThemePackagesService,
   ) {}
 
   listThemes() {
-    return listThemeDefinitions().map((t) => ({
-      id: t.manifest.id,
-      name: t.manifest.name,
-      version: t.manifest.version,
-      description: t.manifest.description,
-      layouts: t.manifest.layouts,
-      sections: t.manifest.sections,
+    return this.packages.listInstalled().map((t) => ({
+      id: t.id,
+      name: t.name,
+      version: t.version,
+      description: t.description,
+      layouts: t.layouts,
+      sections: t.sections,
+      source: t.source,
     }));
+  }
+
+  async selectTheme(userId: string, workspaceId: string, themeId: string) {
+    await this.access.requireMember(userId, workspaceId);
+    const definition = findThemeDefinition(themeId);
+    if (!definition) throw new BadRequestException(`Unknown theme: ${themeId}`);
+    await this.prisma.storeProfile.update({
+      where: { workspaceId },
+      data: {
+        themeId,
+        themeDraft: definition.defaults as Prisma.InputJsonValue,
+      },
+    });
+    await this.audit.log({
+      actorUserId: userId,
+      action: 'theme.select',
+      entityType: 'StoreProfile',
+      entityId: workspaceId,
+      meta: { themeId },
+    });
+    return this.editorState(userId, workspaceId);
+  }
+
+  async installThemeZip(userId: string, workspaceId: string, file?: Express.Multer.File) {
+    await this.access.requireMember(userId, workspaceId);
+    if (!file?.buffer?.length) throw new BadRequestException('Upload a .zip theme package');
+    const result = await this.packages.installFromZip(file.buffer);
+    await this.audit.log({
+      actorUserId: userId,
+      action: 'theme.install_zip',
+      entityType: 'ThemePackage',
+      entityId: result.theme.id,
+      meta: { workspaceId, version: result.theme.version },
+    });
+    return { ...result, availableThemes: this.listThemes() };
   }
 
   async getStore(workspaceId: string) {
@@ -322,12 +364,48 @@ export class ThemeAdminController {
   ) {
     return this.themes.previewCatalog(req.user.id, workspaceId, mode || 'draft');
   }
+
+  @Post('select')
+  select(
+    @Req() req: { user: { id: string } },
+    @Param('workspaceId') workspaceId: string,
+    @Body() body: { themeId?: string },
+  ) {
+    if (!body?.themeId) throw new BadRequestException('themeId required');
+    return this.themes.selectTheme(req.user.id, workspaceId, body.themeId);
+  }
+
+  @Post('install/zip')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 8 * 1024 * 1024 },
+      fileFilter: (_req, file, cb) => {
+        const name = (file.originalname || '').toLowerCase();
+        if (
+          !name.endsWith('.zip') &&
+          file.mimetype !== 'application/zip' &&
+          file.mimetype !== 'application/x-zip-compressed'
+        ) {
+          return cb(new BadRequestException('Only .zip files are accepted') as any, false);
+        }
+        cb(null, true);
+      },
+    }),
+  )
+  installZip(
+    @Req() req: { user: { id: string } },
+    @Param('workspaceId') workspaceId: string,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.themes.installThemeZip(req.user.id, workspaceId, file);
+  }
 }
 
 @Module({
   imports: [CatalogModule, ExtensionsModule, AuthModule],
-  providers: [ThemeEngineService],
+  providers: [ThemeEngineService, ThemePackagesService],
   controllers: [ThemeAdminController],
-  exports: [ThemeEngineService],
+  exports: [ThemeEngineService, ThemePackagesService],
 })
 export class ThemeModule {}

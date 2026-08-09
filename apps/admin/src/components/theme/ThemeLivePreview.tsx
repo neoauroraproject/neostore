@@ -1,6 +1,7 @@
 'use client';
 
 import type { CSSProperties } from 'react';
+import { useMemo } from 'react';
 import { Badge, Button, CatalogIcon } from '@neostore/ui';
 import { configToCssVars, deepMerge, getThemeDefinition, type ThemeViewport } from '@neostore/theme';
 
@@ -10,7 +11,8 @@ type PreviewCatalog = {
     slug: string;
     description?: string | null;
     defaultCurrency?: string;
-    theme?: { config?: Record<string, unknown>; cssVars?: Record<string, string> };
+    themeId?: string;
+    theme?: { id?: string; config?: Record<string, unknown>; cssVars?: Record<string, string> };
   };
   categories: { id: string; name: string; icon?: string | null }[];
   products: {
@@ -37,6 +39,7 @@ const widths: Record<ThemeViewport, number | string> = {
 export function ThemeLivePreview({
   catalog,
   config,
+  themeId,
   viewport,
   route,
   activeContext,
@@ -44,35 +47,45 @@ export function ThemeLivePreview({
 }: {
   catalog: PreviewCatalog | null;
   config: Record<string, unknown>;
+  themeId?: string | null;
   viewport: ThemeViewport;
   route: 'home' | 'product';
   activeContext?: string | null;
   onSelectContext?: (ctx: string) => void;
 }) {
+  const definition = useMemo(
+    () =>
+      getThemeDefinition(
+        themeId || catalog?.store?.themeId || catalog?.store?.theme?.id || 'neostore.theme.marketplace',
+      ),
+    [themeId, catalog?.store?.themeId, catalog?.store?.theme?.id],
+  );
+
+  const merged = useMemo(() => deepMerge(definition.defaults, config || {}), [definition, config]);
+  const vars = useMemo(() => configToCssVars(merged), [merged]);
+
   if (!catalog) {
     return (
       <div style={{ padding: 40, color: 'var(--ns-muted)', textAlign: 'center' }}>Loading preview…</div>
     );
   }
 
-  const definition = getThemeDefinition(catalog.store.theme ? undefined : 'neostore.theme.marketplace');
-  const merged = deepMerge(definition.defaults, config);
-  const vars = configToCssVars(merged);
   const style: CSSProperties = {
     ...Object.fromEntries(Object.entries(vars)),
-    background: 'var(--ns-theme-bg, #f4f7f6)',
-    color: 'var(--ns-theme-text, #0b0f14)',
-    fontFamily: 'var(--ns-theme-font-body, system-ui)',
+    // Bridge theme tokens → shell token names used inside the mock
+    ['--ns-accent' as string]: vars['--ns-theme-accent'] || '#10b981',
+    ['--ns-border' as string]: vars['--ns-theme-border'] || '#d7e0dd',
+    ['--ns-muted' as string]: vars['--ns-theme-muted'] || '#64748b',
+    ['--ns-surface-elevated' as string]: vars['--ns-theme-surface'] || '#fff',
+    background: vars['--ns-theme-bg'] || '#f4f7f6',
+    color: vars['--ns-theme-text'] || '#0b0f14',
+    fontFamily: vars['--ns-theme-font-body'] || 'system-ui',
     minHeight: 520,
     borderRadius: 16,
     overflow: 'hidden',
-    border: '1px solid var(--ns-border)',
-  } as CSSProperties;
-
-  if (vars['--ns-theme-accent']) (style as any)['--ns-accent'] = vars['--ns-theme-accent'];
-  if (vars['--ns-theme-border']) (style as any)['--ns-border'] = vars['--ns-theme-border'];
-  if (vars['--ns-theme-muted']) (style as any)['--ns-muted'] = vars['--ns-theme-muted'];
-  if (vars['--ns-theme-surface']) (style as any)['--ns-surface-elevated'] = vars['--ns-theme-surface'];
+    border: `1px solid ${vars['--ns-theme-border'] || '#d7e0dd'}`,
+    transition: 'background 160ms ease, color 160ms ease, border-color 160ms ease',
+  };
 
   const hero = asRec(merged.hero);
   const header = asRec(merged.header);
@@ -88,11 +101,13 @@ export function ThemeLivePreview({
       : products;
   const focus = (ctx: string): CSSProperties =>
     activeContext === ctx
-      ? { outline: '2px solid var(--ns-accent)', outlineOffset: 2, borderRadius: 12 }
+      ? { outline: '2px solid var(--ns-theme-accent, var(--ns-accent))', outlineOffset: 2, borderRadius: 12 }
       : {};
 
   const width = widths[viewport];
   const product = products[0];
+  const primary = vars['--ns-theme-primary'] || '#0b0f14';
+  const accent = vars['--ns-theme-accent'] || '#10b981';
 
   return (
     <div style={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
@@ -104,8 +119,7 @@ export function ThemeLivePreview({
           boxShadow: viewport === 'desktop' ? 'none' : '0 12px 40px rgba(11,15,20,0.12)',
         }}
       >
-        <div style={style}>
-          {/* Header */}
+        <div style={style} data-live-preview="1">
           <button
             type="button"
             onClick={() => onSelectContext?.('header')}
@@ -120,19 +134,26 @@ export function ThemeLivePreview({
               alignItems: 'center',
               gap: 12,
               cursor: 'pointer',
+              color: 'inherit',
               ...focus('header'),
             }}
           >
             {brand.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={String(brand.logoUrl)} alt="" width={28} height={28} style={{ borderRadius: 8 }} />
+              <img
+                src={String(brand.logoUrl)}
+                alt=""
+                width={28}
+                height={28}
+                style={{ borderRadius: 8, objectFit: 'cover' }}
+              />
             ) : (
               <span
                 style={{
                   width: 28,
                   height: 28,
                   borderRadius: 8,
-                  background: 'var(--ns-theme-primary, #0b0f14)',
+                  background: primary,
                   color: '#fff',
                   display: 'grid',
                   placeItems: 'center',
@@ -140,11 +161,27 @@ export function ThemeLivePreview({
                   fontWeight: 700,
                 }}
               >
-                N
+                {(catalog.store.title || 'N').slice(0, 1).toUpperCase()}
               </span>
             )}
-            <strong style={{ fontFamily: 'var(--ns-theme-font-display, inherit)' }}>{catalog.store.title}</strong>
-            <div style={{ marginLeft: 'auto', display: 'flex', gap: 10, fontSize: 12, fontWeight: 600, color: 'var(--ns-muted)' }}>
+            <div>
+              <strong style={{ fontFamily: 'var(--ns-theme-font-display, inherit)', display: 'block' }}>
+                {catalog.store.title}
+              </strong>
+              {brand.tagline ? (
+                <span style={{ fontSize: 11, color: 'var(--ns-theme-muted, #64748b)' }}>{String(brand.tagline)}</span>
+              ) : null}
+            </div>
+            <div
+              style={{
+                marginLeft: 'auto',
+                display: 'flex',
+                gap: 10,
+                fontSize: 12,
+                fontWeight: 600,
+                color: 'var(--ns-theme-muted, #64748b)',
+              }}
+            >
               {nav.slice(0, viewport === 'mobile' ? 1 : 4).map((n) => (
                 <span key={n.label}>{n.label}</span>
               ))}
@@ -164,13 +201,13 @@ export function ThemeLivePreview({
                     borderRadius: 16,
                     padding: 20,
                     minHeight: 160,
-                    color: '#fff',
+                    color: String(hero.style) === 'minimal' ? 'var(--ns-theme-text, #0b0f14)' : '#fff',
                     background:
                       String(hero.style) === 'minimal'
                         ? 'var(--ns-theme-surface, #fff)'
-                        : 'radial-gradient(120% 120% at 0% 0%, rgba(16,185,129,0.3) 0%, transparent 45%), linear-gradient(160deg, #0b0f14 0%, #064e3b 100%)',
+                        : `radial-gradient(120% 120% at 0% 0%, ${accent}55 0%, transparent 45%), linear-gradient(160deg, ${primary} 0%, ${accent} 100%)`,
                     ...(String(hero.style) === 'minimal'
-                      ? { color: 'var(--ns-theme-text, #0b0f14)', border: '1px solid var(--ns-theme-border, #d7e0dd)' }
+                      ? { border: '1px solid var(--ns-theme-border, #d7e0dd)' }
                       : {}),
                     ...focus('hero'),
                   }}
@@ -178,11 +215,23 @@ export function ThemeLivePreview({
                   <div style={{ fontFamily: 'var(--ns-theme-font-display, inherit)', fontSize: 26, fontWeight: 700 }}>
                     {String(hero.headline || catalog.store.title)}
                   </div>
-                  <p style={{ margin: '8px 0 0', opacity: 0.8, fontSize: 13, maxWidth: 420 }}>
+                  <p style={{ margin: '8px 0 0', opacity: 0.85, fontSize: 13, maxWidth: 420 }}>
                     {String(hero.subhead || catalog.store.description || 'Premium digital marketplace')}
                   </p>
                   <div style={{ marginTop: 12 }}>
-                    <Button size="sm">{String(hero.ctaLabel || 'Browse catalog')}</Button>
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        padding: '8px 12px',
+                        borderRadius: 10,
+                        background: String(hero.style) === 'minimal' ? accent : 'rgba(255,255,255,0.18)',
+                        color: String(hero.style) === 'minimal' ? '#fff' : '#fff',
+                        fontSize: 12,
+                        fontWeight: 700,
+                      }}
+                    >
+                      {String(hero.ctaLabel || 'Browse catalog')}
+                    </span>
                   </div>
                 </button>
               ) : null}
@@ -216,6 +265,7 @@ export function ThemeLivePreview({
                         display: 'inline-flex',
                         gap: 6,
                         alignItems: 'center',
+                        color: 'inherit',
                       }}
                     >
                       <CatalogIcon name={c.icon || 'box'} size={14} />
@@ -232,73 +282,31 @@ export function ThemeLivePreview({
                   style={{
                     border: 0,
                     background: 'transparent',
-                    textAlign: 'left',
+                    display: 'grid',
+                    gridTemplateColumns: viewport === 'mobile' ? '1fr' : 'repeat(3, minmax(0, 1fr))',
+                    gap: 10,
                     cursor: 'pointer',
                     padding: 4,
                     ...focus('products'),
                   }}
                 >
-                  <div style={{ fontWeight: 700, marginBottom: 10 }}>Featured</div>
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: viewport === 'mobile' ? '1fr 1fr' : 'repeat(3, 1fr)',
-                      gap: 10,
-                    }}
-                  >
-                    {featured.slice(0, viewport === 'mobile' ? 2 : 6).map((p) => (
-                      <div
-                        key={p.id}
-                        style={{
-                          borderRadius: 12,
-                          border: productCfg.cardStyle === 'bordered' ? '1px solid var(--ns-theme-border, #d7e0dd)' : '0',
-                          background: 'var(--ns-theme-surface, #fff)',
-                          boxShadow: productCfg.cardStyle === 'elevated' ? '0 4px 16px rgba(11,15,20,0.06)' : 'none',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <div
-                          style={{
-                            height: 72,
-                            background: 'linear-gradient(145deg, #e8efed, #d1fae5)',
-                            backgroundImage: p.imageUrl ? `url(${p.imageUrl})` : undefined,
-                            backgroundSize: 'cover',
-                          }}
-                        />
-                        <div style={{ padding: 10 }}>
-                          <div style={{ fontSize: 12, fontWeight: 700 }}>{p.name}</div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 11 }}>
-                            {productCfg.showTypeBadge !== false ? <Badge>{p.type}</Badge> : <span />}
-                            <span>${p.priceUsd}</span>
-                          </div>
-                        </div>
+                  {featured.slice(0, 3).map((p) => (
+                    <div
+                      key={p.id}
+                      style={{
+                        borderRadius: 14,
+                        border: '1px solid var(--ns-theme-border, #d7e0dd)',
+                        background: 'var(--ns-theme-surface, #fff)',
+                        padding: 12,
+                        textAlign: 'left',
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</div>
+                      <div style={{ marginTop: 6, fontSize: 12, color: accent, fontWeight: 700 }}>
+                        ${Number(p.priceUsd).toFixed(2)}
                       </div>
-                    ))}
-                    {!featured.length ? (
-                      <div style={{ gridColumn: '1 / -1', color: 'var(--ns-muted)', fontSize: 13 }}>No products yet</div>
-                    ) : null}
-                  </div>
-                </button>
-              ) : null}
-
-              {footer.enabled !== false ? (
-                <button
-                  type="button"
-                  onClick={() => onSelectContext?.('footer')}
-                  style={{
-                    border: 0,
-                    borderTop: '1px solid var(--ns-theme-border, #d7e0dd)',
-                    background: 'transparent',
-                    textAlign: 'left',
-                    padding: '16px 4px',
-                    cursor: 'pointer',
-                    color: 'var(--ns-muted)',
-                    fontSize: 12,
-                    ...focus('footer'),
-                  }}
-                >
-                  <strong style={{ color: 'inherit' }}>{catalog.store.title}</strong>
-                  <div>{String(footer.text || brand.tagline || 'Storefront footer')}</div>
+                    </div>
+                  ))}
                 </button>
               ) : null}
             </div>
@@ -308,48 +316,53 @@ export function ThemeLivePreview({
                 type="button"
                 onClick={() => onSelectContext?.('product')}
                 style={{
+                  width: '100%',
                   border: 0,
                   background: 'var(--ns-theme-surface, #fff)',
                   borderRadius: 16,
                   padding: 16,
-                  width: '100%',
                   textAlign: 'left',
                   cursor: 'pointer',
+                  borderStyle: 'solid',
+                  borderWidth: 1,
+                  borderColor: 'var(--ns-theme-border, #d7e0dd)',
                   ...focus('product'),
                 }}
               >
-                {product ? (
-                  <>
-                    <div
-                      style={{
-                        height: 180,
-                        borderRadius: 12,
-                        background: 'linear-gradient(145deg, #e8efed, #d1fae5)',
-                        backgroundImage: product.imageUrl ? `url(${product.imageUrl})` : undefined,
-                        backgroundSize: 'cover',
-                        marginBottom: 14,
-                      }}
-                    />
-                    <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                      {productCfg.showTypeBadge !== false ? <Badge>{product.type}</Badge> : null}
-                      {productCfg.showDeliveryBadge !== false && product.deliveryMode ? (
-                        <Badge tone="accent">{product.deliveryMode}</Badge>
-                      ) : null}
-                    </div>
-                    <h3 style={{ margin: 0, fontFamily: 'var(--ns-theme-font-display, inherit)', fontSize: 22 }}>
-                      {product.name}
-                    </h3>
-                    <p style={{ margin: '8px 0 0', color: 'var(--ns-muted)' }}>${product.priceUsd}</p>
-                    <div style={{ marginTop: 14 }}>
-                      <Button>Buy now</Button>
-                    </div>
-                  </>
-                ) : (
-                  <p style={{ color: 'var(--ns-muted)' }}>Add a product to preview detail layout.</p>
-                )}
+                <Badge>{productCfg.showType !== false ? product?.type || 'digital' : 'product'}</Badge>
+                <div style={{ marginTop: 10, fontSize: 22, fontWeight: 700, fontFamily: 'var(--ns-theme-font-display)' }}>
+                  {product?.name || 'Sample product'}
+                </div>
+                <div style={{ marginTop: 8, color: accent, fontWeight: 700 }}>
+                  ${Number(product?.priceUsd || 0).toFixed(2)}
+                </div>
+                <div style={{ marginTop: 14 }}>
+                  <Button size="sm" style={{ background: accent, borderColor: accent }}>
+                    Buy now
+                  </Button>
+                </div>
               </button>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => onSelectContext?.('footer')}
+            style={{
+              width: '100%',
+              border: 0,
+              borderTop: '1px solid var(--ns-theme-border, #d7e0dd)',
+              background: 'var(--ns-theme-surface, #fff)',
+              padding: 14,
+              textAlign: 'left',
+              cursor: 'pointer',
+              color: 'var(--ns-theme-muted, #64748b)',
+              fontSize: 12,
+              ...focus('footer'),
+            }}
+          >
+            {String(footer.text || brand.tagline || `© ${catalog.store.title}`)}
+          </button>
         </div>
       </div>
     </div>

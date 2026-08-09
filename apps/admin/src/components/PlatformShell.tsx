@@ -34,6 +34,7 @@ function platformGroups(): NavGroup[] {
       items: [
         { href: '/platform/sellers', label: 'Sellers', icon: 'store' },
         { href: '/platform/tickets', label: 'Tickets', icon: 'inbox' },
+        { href: '/platform/extensions', label: 'Plugins', icon: 'layers' },
       ],
     },
     {
@@ -48,7 +49,6 @@ function platformGroups(): NavGroup[] {
       id: 'system',
       label: 'System',
       items: [
-        { href: '/platform/extensions', label: 'Plugins', icon: 'layers' },
         { href: '/platform/updates', label: 'Updates', icon: 'refresh' },
         { href: '/platform/security', label: 'Audit', icon: 'lock' },
         { href: '/platform/settings', label: 'Settings', icon: 'settings' },
@@ -60,6 +60,7 @@ function platformGroups(): NavGroup[] {
 const mobilePrimary: { href: string; label: string; icon: IconName }[] = [
   { href: '/platform', label: 'Home', icon: 'home' },
   { href: '/platform/sellers', label: 'Sellers', icon: 'store' },
+  { href: '/platform/extensions', label: 'Plugins', icon: 'layers' },
   { href: '/platform/tickets', label: 'Tickets', icon: 'inbox' },
 ];
 

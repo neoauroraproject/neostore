@@ -1,14 +1,21 @@
 'use client';
 
+import { useRef, useState } from 'react';
 import { getByPath, setByPath, isFieldVisible, type ThemeSettingField } from '@neostore/theme';
 import { Button, Input, TextArea } from '@neostore/ui';
+import { API } from '../../lib/api';
 
 function fieldInput(
   field: ThemeSettingField,
   value: unknown,
   onChange: (v: unknown) => void,
-  disabled?: boolean,
+  opts: {
+    disabled?: boolean;
+    workspaceId?: string;
+    token?: string;
+  },
 ) {
+  const { disabled, workspaceId, token } = opts;
   const common = { disabled } as const;
   switch (field.type) {
     case 'boolean':
@@ -136,6 +143,15 @@ function fieldInput(
       );
     }
     case 'image':
+      return (
+        <ImageField
+          value={String(value ?? '')}
+          onChange={onChange}
+          disabled={disabled}
+          workspaceId={workspaceId}
+          token={token}
+        />
+      );
     case 'url':
     case 'text':
     default:
@@ -143,11 +159,112 @@ function fieldInput(
         <Input
           value={String(value ?? '')}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={field.type === 'image' || field.type === 'url' ? 'https://…' : undefined}
+          placeholder={field.type === 'url' ? 'https://…' : undefined}
           disabled={disabled}
         />
       );
   }
+}
+
+function ImageField({
+  value,
+  onChange,
+  disabled,
+  workspaceId,
+  token,
+}: {
+  value: string;
+  onChange: (v: unknown) => void;
+  disabled?: boolean;
+  workspaceId?: string;
+  token?: string;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  async function upload(file: File) {
+    if (!workspaceId || !token) {
+      setErr('Sign in required to upload');
+      return;
+    }
+    setBusy(true);
+    setErr('');
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const res = await fetch(`${API}/admin/workspaces/${workspaceId}/media`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          typeof data?.message === 'string' ? data.message : `Upload failed (${res.status})`,
+        );
+      }
+      onChange(String(data.url || ''));
+    } catch (e: any) {
+      setErr(e.message || 'Upload failed');
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      {value ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={value}
+          alt=""
+          style={{
+            width: 72,
+            height: 72,
+            objectFit: 'cover',
+            borderRadius: 12,
+            border: '1px solid var(--ns-border)',
+            background: 'var(--ns-surface-sunken)',
+          }}
+        />
+      ) : null}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void upload(f);
+          }}
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={disabled || busy || !workspaceId}
+          onClick={() => fileRef.current?.click()}
+        >
+          {busy ? 'Uploading…' : 'Upload image'}
+        </Button>
+        {value ? (
+          <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => onChange('')}>
+            Clear
+          </Button>
+        ) : null}
+      </div>
+      <Input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Or paste image URL"
+        disabled={disabled}
+      />
+      {err ? <span style={{ color: 'var(--ns-danger)', fontSize: 12 }}>{err}</span> : null}
+    </div>
+  );
 }
 
 export function ThemeSchemaForm({
@@ -156,12 +273,16 @@ export function ThemeSchemaForm({
   onChange,
   filterContext,
   filterGroup,
+  workspaceId,
+  token,
 }: {
   schema: ThemeSettingField[];
   config: Record<string, unknown>;
   onChange: (next: Record<string, unknown>) => void;
   filterContext?: string | null;
   filterGroup?: string | null;
+  workspaceId?: string;
+  token?: string;
 }) {
   const fields = schema.filter((f) => {
     if (!isFieldVisible(f, config)) return false;
@@ -184,7 +305,12 @@ export function ThemeSchemaForm({
                 ) : null}
               </div>
             ) : null}
-            {fieldInput(field, getByPath(config, field.key), (v) => onChange(setByPath(config, field.key, v)))}
+            {fieldInput(
+              field,
+              getByPath(config, field.key),
+              (v) => onChange(setByPath(config, field.key, v)),
+              { workspaceId, token },
+            )}
           </div>
         );
       })}

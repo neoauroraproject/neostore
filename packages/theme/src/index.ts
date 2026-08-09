@@ -13,6 +13,11 @@ export function getThemeDefinition(id: string | null | undefined): ThemeDefiniti
   return REGISTRY[key] || marketplaceThemeDefinition;
 }
 
+export function findThemeDefinition(id: string | null | undefined): ThemeDefinition | null {
+  if (!id) return null;
+  return REGISTRY[id] || null;
+}
+
 export function listThemeDefinitions(): ThemeDefinition[] {
   return Object.values(REGISTRY);
 }

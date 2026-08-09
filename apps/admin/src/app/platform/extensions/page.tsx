@@ -150,40 +150,88 @@ export default function PlatformExtensionsPage() {
     }
   }
 
+  const [dragging, setDragging] = useState(false);
   const items: any[] = data?.items || [];
 
   return (
     <>
       <PageHeader
-        eyebrow="System"
-        title="Plugins"
-        description={`Install official or community packages. Core ${data?.coreVersion || '…'}. ZIP upload detects neostore.extension.json.`}
+        eyebrow="Marketplace"
+        title="Add plugins"
+        description={`Upload a ZIP or install from the catalog. Core ${data?.coreVersion || '…'}.`}
+        actions={
+          <Button size="sm" disabled={uploading || !token} onClick={() => fileRef.current?.click()}>
+            {uploading ? 'Uploading…' : 'Add plugin (ZIP)'}
+          </Button>
+        }
       />
 
-      <Card padding={20} style={{ marginBottom: 16 }}>
-        <div style={{ display: 'grid', gap: 10 }}>
-          <strong>Upload plugin (.zip)</strong>
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--ns-muted)' }}>
-            Like WordPress: zip a folder that includes <code>neostore.extension.json</code>. Community
-            packages register metadata and settings — untrusted JS is not executed in the API process.
-          </p>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".zip,application/zip"
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void uploadZip(f);
-              }}
-            />
-            <Button size="sm" disabled={uploading || !token} onClick={() => fileRef.current?.click()}>
-              {uploading ? 'Uploading…' : 'Choose ZIP file'}
-            </Button>
-          </div>
+      <div
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') fileRef.current?.click();
+        }}
+        onDragEnter={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f) void uploadZip(f);
+        }}
+        onClick={() => fileRef.current?.click()}
+        style={{
+          marginBottom: 16,
+          padding: '28px 20px',
+          borderRadius: 16,
+          border: `2px dashed ${dragging ? 'var(--ns-accent)' : 'var(--ns-border)'}`,
+          background: dragging ? 'var(--ns-accent-soft)' : 'var(--ns-surface-elevated)',
+          cursor: uploading || !token ? 'not-allowed' : 'pointer',
+          textAlign: 'center',
+          opacity: !token ? 0.6 : 1,
+        }}
+      >
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".zip,application/zip"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void uploadZip(f);
+          }}
+        />
+        <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 6 }}>Drop a plugin ZIP here</div>
+        <p style={{ margin: '0 auto', maxWidth: 480, fontSize: 13, color: 'var(--ns-muted)' }}>
+          Or click to browse. Package must include <code>neostore.extension.json</code> (WordPress-style).
+          Community code is registered as metadata only — not executed in the API.
+        </p>
+        <div style={{ marginTop: 14 }}>
+          <Button
+            size="sm"
+            disabled={uploading || !token}
+            onClick={(e) => {
+              e.stopPropagation();
+              fileRef.current?.click();
+            }}
+          >
+            {uploading ? 'Uploading…' : 'Choose ZIP file'}
+          </Button>
         </div>
-      </Card>
+        {!token ? (
+          <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--ns-danger)' }}>
+            Sign in as Super Admin to upload.
+          </p>
+        ) : null}
+      </div>
 
       {error ? (
         <Alert tone="danger" title="Error" style={{ marginBottom: 12 }}>

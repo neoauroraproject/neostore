@@ -88,7 +88,7 @@ NeoStore یک پلتفرم مارکت‌پلیس self-hosted برای فروش �
 
 | کارت | توضیح | دکمه |
 |------|--------|------|
-| **Extensions** | نصب/فعال/غیرفعال پلاگین و تم (داده روی غیرفعال می‌ماند) | **Manage extensions** |
+| **Plugins** | آپلود ZIP و فعال/غیرفعال پلاگین (`/platform/extensions`) | **Add plugins** |
 | **System updates** | چک ریلیز GitHub و Deploy ایمیج GHCR | **Check updates** |
 | **Platform settings** | SMTP، Google OAuth، دارایی‌های کریپتو | **Open settings** |
 | **Website / Homepage** | راهنما برای ادیت از پنل فروشنده | **Open workspaces** |
@@ -100,25 +100,23 @@ NeoStore یک پلتفرم مارکت‌پلیس self-hosted برای فروش �
 
 ---
 
-### A1. Extensions — پلتفرم (`/admin/platform/extensions`)
+### A1. Plugins — پلتفرم (`/admin/platform/extensions`)
 
-**کار:** مدیریت سراسری اکستنشن‌های Host.
+**کار:** نصب و مدیریت پلاگین‌های سراسری.
 
-برای هر اکستنشن نشان داده می‌شود: نام، نوع، نسخه، Official، وضعیت enabled/disabled.
-
-**عملیات:**
-
-- **Enable** / **Disable**
+- منو: **Marketplace → Plugins** (موبایل: تب Plugins در نوار پایین)
+- **آپلود ZIP** در بالای صفحه (دراگ‌اندرآپ یا Choose ZIP) — فایل باید `neostore.extension.json` داشته باشد
+- تب‌ها: Installed / Available / Updates / Disabled / Official / Community
+- Activate / Disable / Details / Uninstall
 
 **API:**
 
-- `GET /api/admin/extensions`
+- `GET /api/admin/extensions/manager`
+- `POST /api/admin/extensions/install/zip` (multipart `file`)
 - `POST /api/admin/extensions/:id/enable|disable`
+- `DELETE /api/admin/extensions/:id`
 
-**در API موجود است اما در این صفحه UI ندارد:**
-
-- Install از Git / Manifest
-- Uninstall با گزینه Purge
+> فروشنده در **Payments & add-ons** فقط روش پرداخت را برای فروشگاه روشن/خاموش می‌کند؛ آپلود ZIP پلاگین آنجا نیست.
 
 **رفتار داده:** غیرفعال = اجرا نمی‌شود؛ تنظیمات workspace پاک نمی‌شود.
 
