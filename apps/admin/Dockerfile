@@ -1,7 +1,10 @@
 FROM node:20-alpine AS build
 WORKDIR /app
 COPY packages/ui ./packages/ui
+COPY packages/theme ./packages/theme
 COPY apps/admin ./apps/admin
+WORKDIR /app/packages/theme
+RUN npx --package=typescript@5.7.2 tsc -p tsconfig.json
 WORKDIR /app/apps/admin
 ENV NEXT_TELEMETRY_DISABLED=1
 ARG NEXT_PUBLIC_API_URL=/api
@@ -20,6 +23,7 @@ COPY --from=build /app/apps/admin/node_modules ./node_modules
 COPY --from=build /app/apps/admin/package.json ./package.json
 COPY --from=build /app/apps/admin/next.config.js ./next.config.js
 COPY --from=build /app/packages/ui ./node_modules/@neostore/ui
+COPY --from=build /app/packages/theme ./node_modules/@neostore/theme
 RUN mkdir -p public
 EXPOSE 4101
 CMD ["npm", "run", "start"]
