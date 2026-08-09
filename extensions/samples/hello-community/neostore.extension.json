@@ -1,0 +1,28 @@
+{
+  "id": "example.community.hello",
+  "name": "Hello Community Plugin",
+  "description": "Sample ZIP package — metadata + settings only (code is not executed).",
+  "author": "NeoStore Examples",
+  "version": "1.0.0",
+  "type": "integration",
+  "compatibility": { "minCore": "0.5.0", "maxCore": "0.x" },
+  "permissions": ["settings", "logging"],
+  "dependencies": [],
+  "channel": "community",
+  "contributes": {
+    "settings": [
+      {
+        "key": "enabled",
+        "type": "boolean",
+        "label": "Enabled",
+        "description": "Turn this add-on on for the store."
+      },
+      {
+        "key": "greeting",
+        "type": "string",
+        "label": "Greeting",
+        "placeholder": "Hello from ZIP"
+      }
+    ]
+  }
+}

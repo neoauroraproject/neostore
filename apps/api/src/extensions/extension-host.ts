@@ -114,7 +114,12 @@ export class ExtensionHost implements OnModuleInit {
   }
 
   listEnabledPayments(workspaceId?: string) {
-    return this.list('payment_gateway').filter((p) => this.isEnabled(p.id, workspaceId));
+    return this.list('payment_gateway').filter((p) => {
+      if (!this.isEnabled(p.id, workspaceId)) return false;
+      if (!workspaceId) return true;
+      const settings = this.getWorkspaceSettings(workspaceId, p.id);
+      return settings.enabled !== false;
+    });
   }
 
   getDelivery(id: string, workspaceId?: string): DeliveryProviderExtension | null {

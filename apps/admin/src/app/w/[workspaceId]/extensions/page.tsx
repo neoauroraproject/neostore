@@ -3,9 +3,15 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Badge, Button, Card, PageHeader, Skeleton } from '@neostore/ui';
+import { Badge, Button, Card, EmptyState, PageHeader, Skeleton } from '@neostore/ui';
 import { SellerShell, useSellerSession } from '../../../../components/SellerShell';
 import { api, workspacePath } from '../../../../lib/api';
+
+function typeLabel(type: string) {
+  if (type === 'payment_gateway') return 'Payment';
+  if (type === 'theme') return 'Theme';
+  return type.replace(/_/g, ' ');
+}
 
 export default function WorkspaceExtensionsPage() {
   const params = useParams<{ workspaceId: string }>();
@@ -14,6 +20,7 @@ export default function WorkspaceExtensionsPage() {
   const [items, setItems] = useState<any[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState('');
 
   async function load() {
     if (!session?.token) return;
@@ -35,11 +42,53 @@ export default function WorkspaceExtensionsPage() {
 
   async function toggle(id: string, enable: boolean) {
     if (!session?.token) return;
-    await api(workspacePath(workspaceId, `/extensions/${encodeURIComponent(id)}/${enable ? 'enable' : 'disable'}`), {
-      method: 'POST',
-      token: session.token,
-    });
-    await load();
+    setBusy(id);
+    try {
+      await api(
+        workspacePath(workspaceId, `/extensions/${encodeURIComponent(id)}/${enable ? 'enable' : 'disable'}`),
+        { method: 'POST', token: session.token },
+      );
+      await load();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  const visible = items.filter((e) => ['payment_gateway', 'theme'].includes(e.type));
+  const payments = visible.filter((e) => e.type === 'payment_gateway');
+  const others = visible.filter((e) => e.type !== 'payment_gateway');
+
+  function renderCard(e: any) {
+    return (
+      <Card key={e.id} padding={16}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <strong>{e.name}</strong>
+              <Badge>{typeLabel(e.type)}</Badge>
+              <Badge tone={e.workspaceEnabled ? 'success' : 'warning'}>
+                {e.workspaceEnabled ? 'Active' : 'Off'}
+              </Badge>
+            </div>
+            {e.description ? (
+              <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ns-muted)' }}>{e.description}</p>
+            ) : null}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Link href={`/w/${workspaceId}/extensions/${encodeURIComponent(e.id)}`}>
+              <Button size="sm" variant="secondary">
+                Settings
+              </Button>
+            </Link>
+            <Button size="sm" disabled={busy === e.id} onClick={() => toggle(e.id, !e.workspaceEnabled)}>
+              {e.workspaceEnabled ? 'Deactivate' : 'Activate'}
+            </Button>
+          </div>
+        </div>
+      </Card>
+    );
   }
 
   return (
@@ -47,39 +96,24 @@ export default function WorkspaceExtensionsPage() {
       <PageHeader
         eyebrow="Setup"
         title="Payments & add-ons"
-        description="Turn on checkout methods for this store. Open a method to configure it."
+        description="Choose checkout methods for this store. Open Settings to enter bank/card details or API keys."
       />
       {loading ? <Skeleton height={120} radius={16} /> : null}
-      <div style={{ display: 'grid', gap: 10 }}>
-        {items
-          .filter((e) => ['payment_gateway', 'theme'].includes(e.type))
-          .map((e) => (
-            <Card key={e.id} padding={16}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                <div>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <strong>{e.name}</strong>
-                    <Badge>{e.type}</Badge>
-                    <Badge tone={e.workspaceEnabled ? 'success' : 'warning'}>
-                      {e.workspaceEnabled ? 'active' : 'off'}
-                    </Badge>
-                  </div>
-                  <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--ns-muted)' }}>{e.id}</p>
-                </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <Link href={`/w/${workspaceId}/extensions/${encodeURIComponent(e.id)}`}>
-                    <Button size="sm" variant="secondary">
-                      Settings
-                    </Button>
-                  </Link>
-                  <Button size="sm" onClick={() => toggle(e.id, !e.workspaceEnabled)}>
-                    {e.workspaceEnabled ? 'Deactivate' : 'Activate'}
-                  </Button>
-                </div>
-              </div>
-            </Card>
-          ))}
-      </div>
+      {!loading && !visible.length ? (
+        <EmptyState icon="layers" title="Nothing installed" description="Ask the platform admin to install payment methods." />
+      ) : null}
+      {!loading && payments.length ? (
+        <div style={{ display: 'grid', gap: 10, marginBottom: 20 }}>
+          <h2 style={{ margin: 0, fontSize: 15 }}>Payment methods</h2>
+          {payments.map(renderCard)}
+        </div>
+      ) : null}
+      {!loading && others.length ? (
+        <div style={{ display: 'grid', gap: 10 }}>
+          <h2 style={{ margin: 0, fontSize: 15 }}>Other add-ons</h2>
+          {others.map(renderCard)}
+        </div>
+      ) : null}
       {error ? <p style={{ color: 'var(--ns-danger)' }}>{error}</p> : null}
     </SellerShell>
   );

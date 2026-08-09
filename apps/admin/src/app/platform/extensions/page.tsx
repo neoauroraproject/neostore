@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   Alert,
   Badge,
@@ -13,8 +14,9 @@ import {
   TabsList,
   TabsTrigger,
 } from '@neostore/ui';
-import { api } from '../../../lib/api';
+import { API } from '../../../lib/api';
 import { loadSession } from '../../../lib/session';
+import { api } from '../../../lib/api';
 
 type TabId = 'installed' | 'available' | 'updates' | 'disabled' | 'official' | 'community';
 
@@ -28,6 +30,7 @@ const TABS: { id: TabId; label: string }[] = [
 ];
 
 export default function PlatformExtensionsPage() {
+  const fileRef = useRef<HTMLInputElement>(null);
   const [token, setToken] = useState('');
   const [tab, setTab] = useState<TabId>('installed');
   const [data, setData] = useState<any>(null);
@@ -35,22 +38,20 @@ export default function PlatformExtensionsPage() {
   const [ok, setOk] = useState('');
   const [busy, setBusy] = useState('');
   const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
 
-  const load = useCallback(
-    async (t: string, tabId: TabId) => {
-      setLoading(true);
-      setError('');
-      try {
-        const d = await api(`/admin/extensions/manager?tab=${tabId}`, { token: t });
-        setData(d);
-      } catch (e: any) {
-        setError(e.message);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [],
-  );
+  const load = useCallback(async (t: string, tabId: TabId) => {
+    setLoading(true);
+    setError('');
+    try {
+      const d = await api(`/admin/extensions/manager?tab=${tabId}`, { token: t });
+      setData(d);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     const s = loadSession();
@@ -69,7 +70,7 @@ export default function PlatformExtensionsPage() {
         method: 'POST',
         token,
       });
-      setOk(enable ? 'Extension activated.' : 'Extension disabled — data retained.');
+      setOk(enable ? 'Plugin activated for the platform.' : 'Plugin disabled — data retained.');
       await load(token, tab);
     } catch (e: any) {
       setError(e.message);
@@ -113,15 +114,76 @@ export default function PlatformExtensionsPage() {
     }
   }
 
+  async function uploadZip(file: File) {
+    if (!token) return;
+    setUploading(true);
+    setError('');
+    setOk('');
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const res = await fetch(`${API}/admin/extensions/install/zip`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          typeof data?.message === 'string'
+            ? data.message
+            : Array.isArray(data?.message)
+              ? data.message.join(', ')
+              : `Upload failed (${res.status})`;
+        throw new Error(msg);
+      }
+      const name = data?.extension?.name || data?.extension?.extensionId || 'plugin';
+      const warn = (data?.warnings || []).join(' ');
+      setOk(`Installed “${name}”. ${warn}`.trim());
+      setTab('installed');
+      await load(token, 'installed');
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
   const items: any[] = data?.items || [];
 
   return (
     <>
       <PageHeader
         eyebrow="System"
-        title="Extension Manager"
-        description={`Controlled packages only — Core ${data?.coreVersion || '…'}. No arbitrary git install.`}
+        title="Plugins"
+        description={`Install official or community packages. Core ${data?.coreVersion || '…'}. ZIP upload detects neostore.extension.json.`}
       />
+
+      <Card padding={20} style={{ marginBottom: 16 }}>
+        <div style={{ display: 'grid', gap: 10 }}>
+          <strong>Upload plugin (.zip)</strong>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--ns-muted)' }}>
+            Like WordPress: zip a folder that includes <code>neostore.extension.json</code>. Community
+            packages register metadata and settings — untrusted JS is not executed in the API process.
+          </p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".zip,application/zip"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void uploadZip(f);
+              }}
+            />
+            <Button size="sm" disabled={uploading || !token} onClick={() => fileRef.current?.click()}>
+              {uploading ? 'Uploading…' : 'Choose ZIP file'}
+            </Button>
+          </div>
+        </div>
+      </Card>
 
       {error ? (
         <Alert tone="danger" title="Error" style={{ marginBottom: 12 }}>
@@ -152,8 +214,8 @@ export default function PlatformExtensionsPage() {
             title="Nothing here"
             description={
               tab === 'available'
-                ? 'Registry has no uninstalled packages.'
-                : 'No extensions in this view.'
+                ? 'Registry has no uninstalled packages — or upload a ZIP above.'
+                : 'No plugins in this view.'
             }
           />
         ) : null}
@@ -177,22 +239,18 @@ export default function PlatformExtensionsPage() {
                     {e.integrityOk ? <Badge tone="success">Integrity OK</Badge> : null}
                   </div>
                   <p style={{ margin: '6px 0 0', color: 'var(--ns-muted)', fontSize: 13 }}>
-                    {id} · v{e.version}
+                    v{e.version}
                     {e.description ? ` — ${e.description}` : ''}
                   </p>
-                  {(e.permissions || e.permissionsDisplay) && (
-                    <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--ns-muted)' }}>
-                      Permissions:{' '}
-                      {(Array.isArray(e.permissions)
-                        ? e.permissions
-                        : Array.isArray(e.permissionsDisplay)
-                          ? e.permissionsDisplay
-                          : []
-                      ).join(', ') || '—'}
-                    </p>
-                  )}
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {!isAvailableOnly ? (
+                    <Link href={`/platform/extensions/${encodeURIComponent(id)}`}>
+                      <Button size="sm" variant="secondary">
+                        Details
+                      </Button>
+                    </Link>
+                  ) : null}
                   {isAvailableOnly ? (
                     <Button size="sm" disabled={busy === id} onClick={() => installRegistry(id)}>
                       {busy === id ? 'Installing…' : 'Install'}

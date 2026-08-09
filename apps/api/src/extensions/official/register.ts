@@ -34,15 +34,68 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
   {
     manifest: m({
       id: 'neostore.payment.manual_bank',
-      name: 'Manual Bank Transfer',
-      description: 'Card-to-card / bank receipt review',
-      version: '0.1.0',
+      name: 'Card-to-card / bank transfer',
+      description: 'Show your bank or card details at checkout; you approve after the buyer sends a receipt.',
+      version: '0.2.0',
       type: 'payment_gateway',
       permissions: ['payment', 'settings'],
       contributes: {
         settings: [
-          { key: 'instructions', type: 'string', label: 'Bank instructions' },
-          { key: 'accountName', type: 'string', label: 'Account name' },
+          {
+            key: 'enabled',
+            type: 'boolean',
+            label: 'Offer at checkout',
+            description: 'When off, this method is hidden even if other details are filled in.',
+          },
+          {
+            key: 'displayName',
+            type: 'string',
+            label: 'Checkout label',
+            description: 'Shown to buyers (e.g. “Card-to-card”).',
+            placeholder: 'Card-to-card',
+          },
+          {
+            key: 'bankName',
+            type: 'string',
+            label: 'Bank name',
+            description: 'e.g. Mellat, Saman, Deutsche Bank.',
+            placeholder: 'Bank name',
+          },
+          {
+            key: 'accountName',
+            type: 'string',
+            label: 'Account holder name',
+            required: true,
+            description: 'Exact name on the card or account.',
+          },
+          {
+            key: 'cardNumber',
+            type: 'string',
+            label: 'Card number',
+            description: '16-digit card for card-to-card transfers (shown to the buyer).',
+            placeholder: '6037-····-····-1234',
+          },
+          {
+            key: 'accountNumber',
+            type: 'string',
+            label: 'Account number',
+            description: 'Internal bank account number, if different from the card.',
+          },
+          {
+            key: 'iban',
+            type: 'string',
+            label: 'IBAN / Sheba',
+            description: 'International or local IBAN (e.g. IR…).',
+            placeholder: 'IRxxxxxxxxxxxxxxxxxxxxxxxx',
+          },
+          {
+            key: 'instructions',
+            type: 'text',
+            label: 'Instructions for the buyer',
+            description:
+              'What to do after transferring (reference to write, how to upload receipt, timing).',
+            placeholder: 'Transfer the exact amount, then paste the tracking code or upload a photo of the receipt.',
+          },
         ],
       },
     }),
@@ -51,13 +104,53 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
   {
     manifest: m({
       id: 'neostore.payment.manual_crypto',
-      name: 'Manual Crypto Transfer',
-      description: 'Manual crypto payment with receipt',
-      version: '0.1.0',
+      name: 'Manual crypto transfer',
+      description: 'Show a wallet address at checkout; you approve after the buyer sends proof.',
+      version: '0.2.0',
       type: 'payment_gateway',
       permissions: ['payment', 'settings'],
       contributes: {
-        settings: [{ key: 'walletAddress', type: 'string', label: 'Wallet address' }],
+        settings: [
+          {
+            key: 'enabled',
+            type: 'boolean',
+            label: 'Offer at checkout',
+            description: 'When off, this method is hidden from buyers.',
+          },
+          {
+            key: 'displayName',
+            type: 'string',
+            label: 'Checkout label',
+            placeholder: 'USDT (TRC20)',
+          },
+          {
+            key: 'walletAddress',
+            type: 'string',
+            label: 'Wallet address',
+            required: true,
+            description: 'Address buyers should send funds to.',
+          },
+          {
+            key: 'network',
+            type: 'string',
+            label: 'Network',
+            description: 'e.g. TRC20, ERC20, BTC.',
+            placeholder: 'TRC20',
+          },
+          {
+            key: 'asset',
+            type: 'string',
+            label: 'Asset / coin',
+            description: 'e.g. USDT, BTC, ETH.',
+            placeholder: 'USDT',
+          },
+          {
+            key: 'instructions',
+            type: 'text',
+            label: 'Instructions for the buyer',
+            description: 'Network fees, memo/tag requirements, confirmation wait time.',
+          },
+        ],
       },
     }),
     ext: manualCryptoPayment,
@@ -66,8 +159,8 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
     manifest: m({
       id: 'neostore.payment.cryptomus',
       name: 'Cryptomus',
-      description: 'Cryptomus payment gateway plugin',
-      version: '0.4.0',
+      description: 'Automatic crypto checkout via Cryptomus.',
+      version: '0.4.1',
       type: 'payment_gateway',
       permissions: ['payment', 'settings', 'webhook'],
       contributes: {
@@ -80,9 +173,14 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
           },
         ],
         settings: [
+          {
+            key: 'enabled',
+            type: 'boolean',
+            label: 'Offer at checkout',
+            description: 'Turn off to hide Cryptomus without deleting keys.',
+          },
           { key: 'merchantId', type: 'string', label: 'Merchant ID', required: true },
           { key: 'apiKey', type: 'secret', label: 'API Key', required: true },
-          { key: 'enabled', type: 'boolean', label: 'Enabled' },
         ],
         webhooks: ['/api/webhooks/cryptomus'],
       },
@@ -93,8 +191,8 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
     manifest: m({
       id: 'neostore.payment.nowpayments',
       name: 'NOWPayments',
-      description: 'NOWPayments crypto gateway plugin',
-      version: '0.4.0',
+      description: 'Automatic crypto checkout via NOWPayments.',
+      version: '0.4.1',
       type: 'payment_gateway',
       permissions: ['payment', 'settings', 'webhook'],
       contributes: {
@@ -107,9 +205,14 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
           },
         ],
         settings: [
+          {
+            key: 'enabled',
+            type: 'boolean',
+            label: 'Offer at checkout',
+            description: 'Turn off to hide NOWPayments without deleting keys.',
+          },
           { key: 'apiKey', type: 'secret', label: 'API Key', required: true },
           { key: 'ipnSecret', type: 'secret', label: 'IPN Secret' },
-          { key: 'enabled', type: 'boolean', label: 'Enabled' },
         ],
         webhooks: ['/api/webhooks/nowpayments'],
       },

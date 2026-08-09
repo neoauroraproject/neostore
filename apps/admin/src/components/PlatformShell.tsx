@@ -48,7 +48,7 @@ function platformGroups(): NavGroup[] {
       id: 'system',
       label: 'System',
       items: [
-        { href: '/platform/extensions', label: 'Extensions', icon: 'layers' },
+        { href: '/platform/extensions', label: 'Plugins', icon: 'layers' },
         { href: '/platform/updates', label: 'Updates', icon: 'refresh' },
         { href: '/platform/security', label: 'Audit', icon: 'lock' },
         { href: '/platform/settings', label: 'Settings', icon: 'settings' },

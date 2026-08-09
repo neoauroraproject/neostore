@@ -88,10 +88,11 @@ export interface ExtensionMenuContribution {
 
 export interface ExtensionSettingField {
   key: string;
-  type: 'string' | 'number' | 'boolean' | 'secret' | 'json';
+  type: 'string' | 'number' | 'boolean' | 'secret' | 'json' | 'text';
   label?: string;
   required?: boolean;
   description?: string;
+  placeholder?: string;
 }
 
 export interface ExtensionContributes {

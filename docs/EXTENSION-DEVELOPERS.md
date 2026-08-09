@@ -287,6 +287,31 @@ Register via official bundle or metadata package + product type host registratio
 
 ---
 
+## ZIP install (admin UI)
+
+Super Admins can upload a `.zip` from **Platform → Plugins** (same idea as WordPress).
+
+### Package layout
+
+```
+my-plugin/
+  neostore.extension.json   # required
+  README.md                 # optional
+```
+
+Or put the same files at the ZIP root. Max size 8MB.
+
+### Flow
+
+1. Upload ZIP → `POST /api/admin/extensions/install/zip` (multipart field `file`)
+2. Host finds `neostore.extension.json`, validates against Core compatibility + permissions
+3. Files are stored under the extensions data directory; row written to `InstalledExtension`
+4. Community packages register **metadata only** — JS inside the ZIP is **not** executed in the API process
+
+Sellers configure payment payee fields under **Payments & add-ons → Settings** (activate/deactivate per store).
+
+---
+
 ## Security checklist
 
 - [ ] No Core source edits  

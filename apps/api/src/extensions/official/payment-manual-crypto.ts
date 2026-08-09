@@ -5,6 +5,9 @@ export const manualCryptoPayment: PaymentGatewayExtension = {
   type: 'payment_gateway',
   id: 'neostore.payment.manual_crypto',
   async createIntent(ctx, input) {
+    if (ctx.settings.enabled === false) {
+      return { method: 'manual_crypto', status: 'disabled', configured: false, ...input };
+    }
     const instructions = String(ctx.settings.instructions || '').trim();
     const address = String(ctx.settings.walletAddress || ctx.settings.address || '').trim();
     const network = String(ctx.settings.network || '').trim();
@@ -13,6 +16,7 @@ export const manualCryptoPayment: PaymentGatewayExtension = {
       method: 'manual_crypto',
       status: 'awaiting_receipt',
       payee: {
+        walletAddress: address || null,
         address: address || null,
         network: network || null,
         asset: asset || null,

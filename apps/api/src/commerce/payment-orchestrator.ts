@@ -49,15 +49,31 @@ export class PaymentOrchestrator {
       const ctx = this.host.context(workspaceId, id);
       const settings = (ctx.settings || {}) as Record<string, unknown>;
       const payee = {
+        bankName: settings.bankName ? String(settings.bankName) : null,
         accountName: settings.accountName ? String(settings.accountName) : null,
-        accountNumber: settings.accountNumber || settings.iban ? String(settings.accountNumber || settings.iban) : null,
-        walletAddress: settings.walletAddress || settings.address ? String(settings.walletAddress || settings.address) : null,
+        cardNumber: settings.cardNumber ? String(settings.cardNumber) : null,
+        accountNumber: settings.accountNumber ? String(settings.accountNumber) : null,
+        iban: settings.iban ? String(settings.iban) : null,
+        walletAddress:
+          settings.walletAddress || settings.address
+            ? String(settings.walletAddress || settings.address)
+            : null,
         network: settings.network ? String(settings.network) : null,
         asset: settings.asset || settings.currency ? String(settings.asset || settings.currency) : null,
-        instructions: settings.instructions || settings.accountDetails ? String(settings.instructions || settings.accountDetails) : null,
+        instructions:
+          settings.instructions || settings.accountDetails
+            ? String(settings.instructions || settings.accountDetails)
+            : null,
       };
       const configured = Boolean(
-        payee.instructions || payee.accountNumber || payee.walletAddress || method === 'cryptomus' || method === 'nowpayments',
+        payee.instructions ||
+          payee.accountNumber ||
+          payee.iban ||
+          payee.cardNumber ||
+          payee.accountName ||
+          payee.walletAddress ||
+          method === 'cryptomus' ||
+          method === 'nowpayments',
       );
       return {
         method,

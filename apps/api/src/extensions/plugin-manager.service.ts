@@ -365,6 +365,82 @@ export class PluginManagerService {
     };
   }
 
+  /**
+   * WordPress-style ZIP upload: finds neostore.extension.json, writes package files,
+   * validates manifest, then installs metadata (community JS is not executed in-process).
+   */
+  async installFromZip(zipBuffer: Buffer, actor?: string) {
+    if (!zipBuffer?.length) throw new BadRequestException('Empty ZIP file');
+    if (zipBuffer.length > 8 * 1024 * 1024) {
+      throw new BadRequestException('ZIP too large (max 8MB)');
+    }
+
+    // Dynamic import keeps typing simple if package layout changes
+    const AdmZip = (await import('adm-zip')).default;
+    const zip = new AdmZip(zipBuffer);
+    const entries = zip.getEntries().filter((e) => !e.isDirectory);
+    if (!entries.length) throw new BadRequestException('ZIP has no files');
+    if (entries.length > 200) throw new BadRequestException('ZIP has too many files (max 200)');
+
+    const manifestCandidates = entries.filter((e) => {
+      const name = e.entryName.replace(/\\/g, '/');
+      const base = name.split('/').pop();
+      return base === 'neostore.extension.json';
+    });
+    if (!manifestCandidates.length) {
+      throw new BadRequestException(
+        'ZIP must contain neostore.extension.json (at root or one folder deep)',
+      );
+    }
+    // Prefer shallowest path
+    manifestCandidates.sort(
+      (a, b) => a.entryName.replace(/\\/g, '/').split('/').length - b.entryName.replace(/\\/g, '/').split('/').length,
+    );
+    const manifestEntry = manifestCandidates[0];
+    const manifestPath = manifestEntry.entryName.replace(/\\/g, '/');
+    const slash = manifestPath.lastIndexOf('/');
+    const prefix = slash >= 0 ? manifestPath.slice(0, slash + 1) : '';
+
+    let manifestRaw: unknown;
+    try {
+      manifestRaw = JSON.parse(manifestEntry.getData().toString('utf8'));
+    } catch {
+      throw new BadRequestException('neostore.extension.json is not valid JSON');
+    }
+    const manifest = this.validateManifest(manifestRaw);
+
+    const files: Record<string, string> = {};
+    for (const e of entries) {
+      const full = e.entryName.replace(/\\/g, '/');
+      if (full.includes('..')) continue;
+      if (prefix && !full.startsWith(prefix)) continue;
+      const rel = prefix ? full.slice(prefix.length) : full;
+      if (!rel || rel.includes('..')) continue;
+      if (e.header.size > 1_500_000) {
+        throw new BadRequestException(`File too large in ZIP: ${rel}`);
+      }
+      // Text package contents only — binaries are not needed for metadata install
+      files[rel] = e.getData().toString('utf8');
+    }
+    if (!files['neostore.extension.json']) {
+      files['neostore.extension.json'] = JSON.stringify(manifest, null, 2);
+    }
+
+    const payload = canonicalPackagePayload({ manifest, files });
+    const checksumSha256 = createHash('sha256').update(payload).digest('hex');
+
+    return this.installPackage(
+      {
+        manifest,
+        files,
+        checksumSha256,
+        channel: manifest.official ? 'official' : 'community',
+        source: `upload://zip/${manifest.id}@${manifest.version}`,
+      },
+      actor,
+    );
+  }
+
   async installFromRegistry(packageId: string, version?: string, actor?: string) {
     const catalog = this.loadRegistryCatalog();
     const pkg = catalog.find(
@@ -500,11 +576,24 @@ export class PluginManagerService {
       },
       update: { enabled },
     });
+    const existingSettings = (we.settings || {}) as Record<string, unknown>;
+    const nextSettings = { ...existingSettings, enabled };
+    const updated = await this.prisma.workspaceExtension.update({
+      where: { id: we.id },
+      data: {
+        enabled,
+        settings: nextSettings as Prisma.InputJsonValue,
+      },
+    });
     this.host.setWorkspaceEnabled(workspaceId, extensionId, enabled);
+    this.host.setWorkspaceSettings(workspaceId, extensionId, {
+      ...this.host.getWorkspaceSettings(workspaceId, extensionId),
+      enabled,
+    });
     await this.audit(enabled ? 'workspace_enable' : 'workspace_disable', extensionId, actor, {
       workspaceId,
     });
-    return we;
+    return updated;
   }
 
   async updateWorkspaceSettings(
@@ -533,6 +622,14 @@ export class PluginManagerService {
       if (fields.some((f) => f.key === k)) continue;
       next[k] = v;
     }
+    // Keep "Offer at checkout" in sync with workspace enable when the plugin exposes `enabled`.
+    let enabledFlag: boolean | undefined;
+    if (typeof next.enabled === 'boolean') enabledFlag = next.enabled;
+    else if (next.enabled === 'true' || next.enabled === 'false') {
+      enabledFlag = next.enabled === 'true';
+      next.enabled = enabledFlag;
+    }
+
     const we = await this.prisma.workspaceExtension.upsert({
       where: {
         workspaceId_installedExtensionId: {
@@ -543,16 +640,19 @@ export class PluginManagerService {
       create: {
         workspaceId,
         installedExtensionId: installed.id,
-        enabled: true,
+        enabled: enabledFlag ?? true,
         settings: next as Prisma.InputJsonValue,
       },
-      update: { settings: next as Prisma.InputJsonValue },
+      update: {
+        settings: next as Prisma.InputJsonValue,
+        ...(enabledFlag === undefined ? {} : { enabled: enabledFlag }),
+      },
     });
     const runtimeSettings = this.decryptSettingsForRuntime(next, fields);
     this.host.setWorkspaceSettings(workspaceId, extensionId, runtimeSettings);
     this.host.setWorkspaceEnabled(workspaceId, extensionId, we.enabled);
     await this.audit('settings_update', extensionId, actor, { workspaceId });
-    return { ok: true, settings: this.redactSecrets(next, fields) };
+    return { ok: true, settings: this.redactSecrets(next, fields), workspaceEnabled: we.enabled };
   }
 
   async getWorkspaceSettings(workspaceId: string, extensionId: string) {

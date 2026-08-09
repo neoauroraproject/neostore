@@ -8,9 +8,14 @@ import {
   Post,
   Query,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
+  BadRequestException,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { ExtensionHost } from './extension-host';
 import { PluginManagerService } from './plugin-manager.service';
 import type { ExtensionType } from './types';
@@ -83,6 +88,47 @@ export class ExtensionsController {
   ) {
     await this.platform.requireSuper(req.user.id);
     return this.plugins.installFromRegistry(body.packageId, body.version, req.user.id);
+  }
+
+  @Post('install/zip')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 8 * 1024 * 1024 },
+      fileFilter: (_req, file, cb) => {
+        const name = (file.originalname || '').toLowerCase();
+        if (!name.endsWith('.zip') && file.mimetype !== 'application/zip' && file.mimetype !== 'application/x-zip-compressed') {
+          return cb(new BadRequestException('Only .zip files are accepted') as any, false);
+        }
+        cb(null, true);
+      },
+    }),
+  )
+  async installZip(
+    @Req() req: { user: { id: string } },
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    await this.platform.requireSuper(req.user.id);
+    if (!file?.buffer?.length) throw new BadRequestException('Upload a .zip plugin package');
+    return this.plugins.installFromZip(file.buffer, req.user.id);
+  }
+
+  @Get(':id')
+  async getOne(@Req() req: { user: { id: string } }, @Param('id') id: string) {
+    await this.platform.requireSuper(req.user.id);
+    const installed = (await this.plugins.listInstalled()).find(
+      (e: { extensionId: string }) => e.extensionId === id,
+    );
+    const runtime = this.host.list().find((e) => e.id === id);
+    if (!installed && !runtime) {
+      throw new BadRequestException('Extension not found');
+    }
+    return {
+      coreVersion: CORE_VERSION,
+      installed: installed || null,
+      runtime: runtime || null,
+      permissions: PERMISSIONS,
+    };
   }
 
   @Post('install/manifest')

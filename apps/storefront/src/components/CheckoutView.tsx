@@ -33,8 +33,11 @@ function methodLabel(m: CheckoutMethod) {
 function PayeePanel({ method }: { method: CheckoutMethod }) {
   const payee = method.payee;
   const rows: { label: string; value: string }[] = [];
-  if (payee?.accountName) rows.push({ label: 'Account name', value: payee.accountName });
+  if (payee?.bankName) rows.push({ label: 'Bank', value: payee.bankName });
+  if (payee?.accountName) rows.push({ label: 'Account holder', value: payee.accountName });
+  if (payee?.cardNumber) rows.push({ label: 'Card number', value: payee.cardNumber });
   if (payee?.accountNumber) rows.push({ label: 'Account number', value: payee.accountNumber });
+  if (payee?.iban) rows.push({ label: 'IBAN / Sheba', value: payee.iban });
   if (payee?.walletAddress) rows.push({ label: 'Wallet address', value: payee.walletAddress });
   if (payee?.network) rows.push({ label: 'Network', value: payee.network });
   if (payee?.asset) rows.push({ label: 'Asset', value: payee.asset });
@@ -51,7 +54,9 @@ function PayeePanel({ method }: { method: CheckoutMethod }) {
         gap: 10,
       }}
     >
-      <div style={{ fontWeight: 700, fontSize: 13 }}>Pay to this account</div>
+      <div style={{ fontWeight: 700, fontSize: 13 }}>
+        {method.method === 'manual_bank' ? 'Transfer to this account' : 'Pay to this account'}
+      </div>
       {rows.length ? (
         rows.map((r) => (
           <div key={r.label} style={{ display: 'grid', gap: 2 }}>

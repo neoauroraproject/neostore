@@ -65,8 +65,11 @@ export type PublicProduct = {
 };
 
 export type CheckoutPayee = {
+  bankName?: string | null;
   accountName?: string | null;
   accountNumber?: string | null;
+  cardNumber?: string | null;
+  iban?: string | null;
   walletAddress?: string | null;
   network?: string | null;
   asset?: string | null;
@@ -169,8 +172,11 @@ export function resolveCheckoutMethods(catalog: PublicCatalog, hasSession: boole
 export function payeeHasInfo(payee?: CheckoutPayee | null): boolean {
   if (!payee) return false;
   return Boolean(
-    payee.accountName ||
+    payee.bankName ||
+      payee.accountName ||
       payee.accountNumber ||
+      payee.cardNumber ||
+      payee.iban ||
       payee.walletAddress ||
       payee.network ||
       payee.asset ||

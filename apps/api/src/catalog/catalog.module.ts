@@ -482,11 +482,11 @@ export class CatalogService {
         id.replace(/^neostore\.payment\./, '');
       const settings = (this.host.context(workspaceId, id).settings || {}) as Record<string, unknown>;
       const payee = {
+        bankName: settings.bankName ? String(settings.bankName) : null,
         accountName: settings.accountName ? String(settings.accountName) : null,
-        accountNumber:
-          settings.accountNumber || settings.iban
-            ? String(settings.accountNumber || settings.iban)
-            : null,
+        cardNumber: settings.cardNumber ? String(settings.cardNumber) : null,
+        accountNumber: settings.accountNumber ? String(settings.accountNumber) : null,
+        iban: settings.iban ? String(settings.iban) : null,
         walletAddress:
           settings.walletAddress || settings.address
             ? String(settings.walletAddress || settings.address)
@@ -501,6 +501,9 @@ export class CatalogService {
       const configured = Boolean(
         payee.instructions ||
           payee.accountNumber ||
+          payee.iban ||
+          payee.cardNumber ||
+          payee.accountName ||
           payee.walletAddress ||
           method === 'cryptomus' ||
           method === 'nowpayments',
