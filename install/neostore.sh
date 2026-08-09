@@ -175,6 +175,12 @@ DATABASE_URL=$(env_quote "postgresql://neostore:${pgpass}@postgres:5432/neostore
 REDIS_URL=redis://redis:6379
 JWT_SECRET=$(env_quote "$jwt")
 PUBLIC_BASE_URL=$(env_quote "$base_url")
+PUBLIC_WEB_URL=$(env_quote "$base_url")
+STOREFRONT_URL=$(env_quote "$base_url")
+STOREFRONT_PUBLIC_URL=$(env_quote "$base_url")
+PUBLIC_API_URL=$(env_quote "${base_url}/api")
+ADMIN_PUBLIC_URL=$(env_quote "${base_url}/admin")
+CORS_ORIGINS=$(env_quote "$base_url")
 TELEGRAM_WEBHOOK_BASE_URL=$(env_quote "$base_url")
 STORAGE_DRIVER=local
 STORAGE_LOCAL_PATH=/data/storage
@@ -185,6 +191,7 @@ ADMIN_PASSWORD=$(env_quote "$admin_password")
 ADMIN_NAME=$(env_quote "$admin_name")
 STORE_NAME=$(env_quote "$store_name")
 STORE_SLUG=$(env_quote "$store_slug")
+SEED_SUPER_ADMIN=true
 NEOSTORE_VERSION=latest
 NEOSTORE_PULL_POLICY=always
 EOF
@@ -312,7 +319,7 @@ do_install() {
 
   log "Waiting for services (DB + API seed)..."
   local i=0
-  until compose exec -T api node -e "require('http').get('http://127.0.0.1:4100/api/docs',r=>process.exit(r.statusCode&&r.statusCode<500?0:1)).on('error',()=>process.exit(1))" 2>/dev/null; do
+  until compose exec -T api node -e "require('http').get('http://127.0.0.1:4100/api/health/live',r=>process.exit(r.statusCode&&r.statusCode<500?0:1)).on('error',()=>process.exit(1))" 2>/dev/null; do
     i=$((i + 1))
     if [[ $i -ge 90 ]]; then
       warn "API not ready yet — check logs (menu option 6)"
@@ -328,11 +335,11 @@ do_install() {
   if [[ -n "$domain" ]]; then
     echo -e "  Shop:    ${BOLD}${scheme}://${domain}/${NC}"
     echo -e "  Admin:   ${BOLD}${scheme}://${domain}/admin${NC}"
-    echo -e "  API:     ${BOLD}${scheme}://${domain}/api/docs${NC}"
+    echo -e "  Health:  ${BOLD}${scheme}://${domain}/api/health${NC}"
   else
     echo -e "  Shop:    ${BOLD}http://SERVER_IP/${NC}"
     echo -e "  Admin:   ${BOLD}http://SERVER_IP/admin${NC}"
-    echo -e "  API:     ${BOLD}http://SERVER_IP/api/docs${NC}"
+    echo -e "  Health:  ${BOLD}http://SERVER_IP/api/health${NC}"
   fi
   echo -e "  Login:   ${BOLD}${admin_email}${NC}  (or admin name: ${BOLD}${admin_name}${NC})"
   echo -e "  Password: (the one you set during install)"
@@ -424,7 +431,7 @@ do_update() {
 
   log "Waiting for API health after migrate/boot (tag: ${target_version})..."
   local i=0
-  until compose exec -T api node -e "require('http').get('http://127.0.0.1:4100/api/public',r=>process.exit(r.statusCode&&r.statusCode<500?0:1)).on('error',()=>process.exit(1))" 2>/dev/null; do
+  until compose exec -T api node -e "require('http').get('http://127.0.0.1:4100/api/health',r=>process.exit(r.statusCode&&r.statusCode<500?0:1)).on('error',()=>process.exit(1))" 2>/dev/null; do
     i=$((i + 1))
     if [[ $i -ge 90 ]]; then
       warn "API not healthy yet — check: docker compose logs api --tail=80"

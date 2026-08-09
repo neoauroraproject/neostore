@@ -144,11 +144,19 @@ Seed + `STORE_SLUG` empty → primary shop via `GET /api/public` (already design
 
 ---
 
-## 7. Admin scaffolding (prep only in this slice)
+## 7. Admin scaffolding (updated — Phase 1 UI refresh)
 
-- Route groups: `platform/` vs `w/[workspaceId]/`  
-- Role Switcher stub reading JWT memberships  
-- Full Super/Seller CRUD modules: **next slice** after Store ships polish
+Active workstream prioritizes **Design System + Seller/Platform IA + Command Center** (storefront/portal polish deferred to the next slice on the same tokens).
+
+- Route groups: `platform/` vs `w/[workspaceId]/`
+- Role Switcher reading JWT memberships
+- Seller: grouped collapsible nav (`SellerShell` + `NavSection`)
+- Super Admin: distinct dark-rail `PlatformShell` (not a clone of Seller)
+- Seller dashboard Command Center consumes additive `GET …/dashboard` fields
+- Product create: multi-step contextual wizard (same POST contract)
+- Shared primitives in `@neostore/ui` + `docs/DESIGN-SYSTEM.md` / `design-system/MASTER.md`
+
+Full platform marketplace CRUDs remain API-gated stubs (EmptyState, no fake tables).
 
 ---
 
@@ -175,9 +183,9 @@ Seed + `STORE_SLUG` empty → primary shop via `GET /api/public` (already design
 
 ## 10. Implementation order
 
-1. Architecture doc (this file)  
-2. `packages/ui`  
-3. Storefront shell + home  
-4. Product / category / search / checkout  
-5. Portal shell  
-6. Admin role surface scaffolding
+1. Architecture doc (this file)
+2. `packages/ui` design system (Ink + Emerald)
+3. Seller + Platform IA shells + Command Center + product wizard *(current)*
+4. Storefront shell + home (follow-on polish)
+5. Product / category / search / checkout polish
+6. Portal shell rename (Overview / Orders / Wallet / Downloads / Support / Profile)

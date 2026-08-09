@@ -45,12 +45,19 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4100/api/health/live || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
     networks:
       - neostore
     expose:
       - "4100"
 
-  # Watches /data/storage/update-request.json and pulls/recreates stack (incl. DB migrate on API boot).
+  # Privileged: mounts host Docker socket. Prefer CLI update (install/update.sh) for production.
+  # Panel updates write update-request.json; only Super Admins can trigger via API.
   updater:
     image: docker:27-cli
     restart: unless-stopped

@@ -29,6 +29,15 @@ export type PublicStore = {
   homepageConfig?: unknown;
   branding?: { theme?: string; logoUrl?: string } | unknown;
   themeId?: string;
+  theme?: {
+    id?: string;
+    version?: string;
+    name?: string;
+    config?: Record<string, unknown>;
+    cssVars?: Record<string, string>;
+    sections?: string[];
+    layouts?: string[];
+  };
   workspaceId?: string;
   cryptoAssets?: Array<{ id: string; symbol: string; network: string; label: string; rateToUsd?: number }>;
   fxBase?: string;
@@ -55,15 +64,43 @@ export type PublicProduct = {
   stockUnlimited?: boolean;
 };
 
+export type CheckoutPayee = {
+  accountName?: string | null;
+  accountNumber?: string | null;
+  walletAddress?: string | null;
+  network?: string | null;
+  asset?: string | null;
+  instructions?: string | null;
+};
+
+export type CheckoutMethod = {
+  method: string;
+  gatewayId?: string;
+  name?: string;
+  payee?: CheckoutPayee;
+  configured?: boolean;
+};
+
 export type PublicCatalog = {
   store: PublicStore;
   categories: { id: string; name: string; description?: string | null; icon?: string | null }[];
   products: PublicProduct[];
   paymentGateways?: Array<{ id: string; name?: string; type?: string }>;
+  checkoutMethods?: CheckoutMethod[];
 };
 
 export function configuredSlug(): string {
   return (process.env.STORE_SLUG || process.env.NEXT_PUBLIC_STORE_SLUG || '').trim();
+}
+
+export function storeOrigin(): string {
+  return (
+    process.env.STOREFRONT_PUBLIC_URL ||
+    process.env.STOREFRONT_URL ||
+    process.env.PUBLIC_WEB_URL ||
+    process.env.PUBLIC_BASE_URL ||
+    'http://localhost'
+  ).replace(/\/$/, '');
 }
 
 export async function fetchCatalog(slug?: string): Promise<PublicCatalog> {
@@ -84,4 +121,59 @@ export function formatMoney(product: PublicProduct, currency?: string) {
     return `${n.toLocaleString()} IRT`;
   }
   return `$${Number(product.priceUsd || 0).toFixed(2)}`;
+}
+
+function gatewayIdToMethod(id: string): string {
+  if (id.endsWith('.cryptomus')) return 'cryptomus';
+  if (id.endsWith('.nowpayments')) return 'nowpayments';
+  if (id.endsWith('.manual_crypto')) return 'manual_crypto';
+  if (id.endsWith('.manual_bank')) return 'manual_bank';
+  return id.replace(/^neostore\.payment\./, '');
+}
+
+/** Resolve available checkout methods — never invents a default payment gateway. */
+export function resolveCheckoutMethods(catalog: PublicCatalog, hasSession: boolean): CheckoutMethod[] {
+  const byMethod = new Map<string, CheckoutMethod>();
+
+  for (const m of catalog.checkoutMethods || []) {
+    if (!m?.method) continue;
+    byMethod.set(m.method, m);
+  }
+
+  if (!byMethod.size) {
+    const cfg = (catalog.store.paymentConfig || {}) as { methods?: Record<string, boolean> };
+    for (const [k, on] of Object.entries(cfg.methods || {})) {
+      if (on) byMethod.set(k, { method: k, name: k.replace(/_/g, ' '), configured: true });
+    }
+    for (const g of catalog.paymentGateways || []) {
+      const method = gatewayIdToMethod(g.id || '');
+      if (!method) continue;
+      if (!byMethod.has(method)) {
+        byMethod.set(method, {
+          method,
+          gatewayId: g.id,
+          name: g.name || method.replace(/_/g, ' '),
+          configured: true,
+        });
+      }
+    }
+  }
+
+  if (hasSession && !byMethod.has('balance')) {
+    byMethod.set('balance', { method: 'balance', name: 'Wallet balance', configured: true });
+  }
+
+  return [...byMethod.values()];
+}
+
+export function payeeHasInfo(payee?: CheckoutPayee | null): boolean {
+  if (!payee) return false;
+  return Boolean(
+    payee.accountName ||
+      payee.accountNumber ||
+      payee.walletAddress ||
+      payee.network ||
+      payee.asset ||
+      payee.instructions,
+  );
 }

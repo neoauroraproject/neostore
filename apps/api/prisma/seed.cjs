@@ -21,21 +21,36 @@ async function main() {
   const rawSlug = (process.env.STORE_SLUG || '').trim();
   const storeSlug = slugify(rawSlug || storeName || 'store');
 
-  const passwordHash = await bcrypt.hash(password, 10);
-  const user = await prisma.user.upsert({
-    where: { email },
-    update: {
-      passwordHash,
-      name: adminName,
-      role: Role.workspace_owner,
-    },
-    create: {
-      email,
-      passwordHash,
-      name: adminName,
-      role: Role.workspace_owner,
-    },
-  });
+  const passwordHash = await bcrypt.hash(password, 12);
+  const promoteSuper = String(process.env.SEED_SUPER_ADMIN || '').toLowerCase() === 'true';
+  const existingUser = await prisma.user.findUnique({ where: { email } });
+  let user;
+  if (existingUser) {
+    // Never overwrite password on every boot — create-only password, optional role promote
+    user = await prisma.user.update({
+      where: { id: existingUser.id },
+      data: {
+        name: adminName,
+        ...(promoteSuper ? { role: Role.super_admin } : {}),
+        status: 'active',
+        emailVerifiedAt: existingUser.emailVerifiedAt || new Date(),
+      },
+    });
+  } else {
+    if (!process.env.ADMIN_PASSWORD && process.env.NODE_ENV === 'production') {
+      throw new Error('ADMIN_PASSWORD is required for first-time seed in production');
+    }
+    user = await prisma.user.create({
+      data: {
+        email,
+        passwordHash,
+        name: adminName,
+        role: promoteSuper ? Role.super_admin : Role.workspace_owner,
+        status: 'active',
+        emailVerifiedAt: new Date(),
+      },
+    });
+  }
 
   let workspace = await prisma.workspace.findUnique({ where: { slug: storeSlug } });
   if (!workspace) {

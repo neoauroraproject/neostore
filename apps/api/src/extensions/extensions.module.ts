@@ -6,10 +6,11 @@ import { OfficialApi } from './official-api';
 import { ExtensionsController, WorkspaceExtensionsController } from './extensions.controller';
 import { PluginManagerService } from './plugin-manager.service';
 import { CatalogModule } from '../catalog/catalog.module';
+import { PlatformModule } from '../platform/platform.module';
 
 @Global()
 @Module({
-  imports: [CatalogModule],
+  imports: [CatalogModule, PlatformModule],
   providers: [EventBus, HookBus, OfficialApi, ExtensionHost, PluginManagerService],
   controllers: [ExtensionsController, WorkspaceExtensionsController],
   exports: [EventBus, HookBus, OfficialApi, ExtensionHost, PluginManagerService],

@@ -18,6 +18,7 @@ import { WorkspaceGuardService, CatalogModule } from '../catalog/catalog.module'
 import { OrdersService, OrdersModule } from '../orders/orders.module';
 import { EventBus } from '../extensions/event-bus';
 import { ExtensionsModule } from '../extensions/extensions.module';
+import { decryptSecret, encryptSecret, telegramApi } from './telegram-crypto';
 
 @Injectable()
 export class TelegramBotService implements OnModuleInit {
@@ -30,6 +31,7 @@ export class TelegramBotService implements OnModuleInit {
 
   onModuleInit() {
     this.events.on('OrderCreated', (payload) => this.notifyOrder(payload));
+    this.events.on('PaymentCompleted', (payload) => this.notifyOrder(payload));
   }
 
   async saveSettings(
@@ -43,11 +45,31 @@ export class TelegramBotService implements OnModuleInit {
       where: { workspaceId },
       data: {
         telegramBotEnabled: body.enabled,
-        telegramBotTokenEnc: body.botToken ? `enc:${body.botToken.slice(0, 4)}…` : undefined,
+        telegramBotTokenEnc: body.botToken ? encryptSecret(body.botToken) : undefined,
         telegramWelcomeText: body.welcomeText,
         telegramAdminChatId: body.adminChatId,
         ...(secret ? { telegramWebhookSecret: secret } : {}),
       },
+    });
+  }
+
+  private async botTokenForWorkspace(workspaceId: string) {
+    const store = await this.prisma.storeProfile.findUnique({ where: { workspaceId } });
+    const token = decryptSecret(store?.telegramBotTokenEnc);
+    if (!token) {
+      // Fall back to platform env token
+      return process.env.TELEGRAM_BOT_TOKEN || null;
+    }
+    return token;
+  }
+
+  async sendMessage(workspaceId: string, chatId: string, text: string) {
+    const token = await this.botTokenForWorkspace(workspaceId);
+    if (!token) throw new BadRequestException('Telegram bot token not configured');
+    return telegramApi(token, 'sendMessage', {
+      chat_id: chatId,
+      text,
+      disable_web_page_preview: true,
     });
   }
 
@@ -89,6 +111,7 @@ export class TelegramBotService implements OnModuleInit {
     });
     if (!order) return;
     const store = await this.prisma.storeProfile.findUnique({ where: { workspaceId } });
+    if (!store?.telegramBotEnabled) return;
     const links = await this.prisma.sellerTelegramLink.findMany({
       where: { workspaceId, enabled: true, NOT: { chatId: { startsWith: 'pending:' } } },
     });
@@ -99,14 +122,25 @@ export class TelegramBotService implements OnModuleInit {
       `New order #${order.trackingCode}`,
       `${order.product.name} · ${order.amount} ${order.currency}`,
       `Payment: ${order.payment?.method || '—'} (${order.payment?.status || '—'})`,
-      `Customer: ${order.customer.name || order.customer.email || order.customer.token}`,
+      `Customer: ${order.customer.name || order.customer.email || 'Customer'}`,
     ].join('\n');
-    // Token is stored masked in P0; record notify intent for ops / future send worker
+
+    let sent = 0;
+    for (const chatId of chatIds) {
+      try {
+        await this.sendMessage(workspaceId, chatId, text);
+        sent += 1;
+      } catch {
+        // continue other chats
+      }
+    }
     await this.prisma.orderTimelineEvent.create({
       data: {
         orderId,
         status: 'TELEGRAM_NOTIFY',
-        message: `Notify queued to ${chatIds.size} chat(s): ${text.slice(0, 180)}`,
+        message: sent
+          ? `Telegram notice sent to ${sent} chat(s)`
+          : `Telegram notice failed (token/chats). Queued text: ${text.slice(0, 120)}`,
         actor: 'system',
       },
     });

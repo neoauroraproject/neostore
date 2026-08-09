@@ -1,0 +1,18 @@
+{
+  "id": "example.integration.whmcs",
+  "name": "WHMCS Integration",
+  "description": "Example ERP-style WHMCS sync scaffold",
+  "author": "NeoStore Examples",
+  "version": "0.1.0",
+  "type": "erp",
+  "compatibility": { "minCore": "0.5.0" },
+  "permissions": ["orders", "users", "settings", "webhook", "logging"],
+  "channel": "community",
+  "contributes": {
+    "settings": [
+      { "key": "whmcsUrl", "type": "string", "label": "WHMCS URL", "required": true },
+      { "key": "apiIdentifier", "type": "string", "label": "API identifier", "required": true },
+      { "key": "apiSecret", "type": "secret", "label": "API secret", "required": true }
+    ]
+  }
+}

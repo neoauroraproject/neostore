@@ -4,7 +4,7 @@ import type { FormEvent } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Button, Card, Input, PageHeader } from '@neostore/ui';
+import { Alert, Button, Card, Input, PageHeader, TextArea } from '@neostore/ui';
 import { API } from '../lib/browser-api';
 import { setCustomerSession } from '../lib/customer-session';
 
@@ -28,6 +28,31 @@ async function readJson(res: Response) {
   }
 }
 
+function saveAdminSession(data: any) {
+  const workspaces = (data.workspaces || (data.workspace ? [data.workspace] : [])).map((w: any) => ({
+    id: w.id,
+    name: w.name,
+    slug: w.slug || w.store?.slug,
+    membershipRole: w.membershipRole,
+  }));
+  localStorage.setItem(
+    'ns_admin_token',
+    JSON.stringify({
+      token: data.accessToken || data.token,
+      refreshToken: data.refreshToken,
+      sessionId: data.sessionId,
+      role: data.user?.role,
+      email: data.user?.email,
+      name: data.user?.name,
+      emailVerified: data.user?.emailVerified,
+      status: data.user?.status,
+      workspaces,
+      application: data.application || null,
+    }),
+  );
+  return { workspaces, application: data.application };
+}
+
 export function AuthView({ mode }: { mode: 'login' | 'register' }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -36,7 +61,10 @@ export function AuthView({ mode }: { mode: 'login' | 'register' }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [storeName, setStoreName] = useState('');
+  const [description, setDescription] = useState('');
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const [saving, setSaving] = useState(false);
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [resolvedSlug, setResolvedSlug] = useState(storeSlug());
@@ -60,37 +88,54 @@ export function AuthView({ mode }: { mode: 'login' | 'register' }) {
     e.preventDefault();
     setSaving(true);
     setError('');
+    setInfo('');
     try {
       if (role === 'seller') {
-        const path = mode === 'login' ? '/auth/login' : '/auth/register';
-        const body =
-          mode === 'login'
-            ? { login: email, password }
-            : { email, password, name: name || email.split('@')[0], workspaceName: name || 'My Shop' };
-        const res = await fetch(`${API}${path}`, {
+        if (mode === 'register') {
+          const res = await fetch(`${API}/auth/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email,
+              password,
+              name: name || email.split('@')[0],
+              intent: 'seller',
+              storeName: storeName || name || 'My Shop',
+              description: description || undefined,
+            }),
+          });
+          const data = await readJson(res);
+          if (!res.ok) throw new Error(data?.message || 'Registration failed');
+          saveAdminSession(data);
+          router.push('/seller/pending');
+          return;
+        }
+
+        const res = await fetch(`${API}/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
+          body: JSON.stringify({ login: email, password }),
         });
         const data = await readJson(res);
         if (!res.ok) throw new Error(data?.message || 'Auth failed');
-        const workspaces = (data.workspaces || (data.workspace ? [data.workspace] : [])).map((w: any) => ({
-          id: w.id,
-          name: w.name,
-          slug: w.slug || w.store?.slug,
-        }));
-        localStorage.setItem(
-          'ns_admin_token',
-          JSON.stringify({
-            token: data.token,
-            role: data.user?.role,
-            email: data.user?.email,
-            name: data.user?.name,
-            workspaces,
-          }),
-        );
-        const wid = workspaces[0]?.id;
-        window.location.href = wid ? `/admin/w/${wid}` : '/admin';
+        const { workspaces, application } = saveAdminSession(data);
+        if (data.user?.role === 'super_admin') {
+          window.location.href = '/admin/platform';
+          return;
+        }
+        if (workspaces[0]?.id) {
+          window.location.href = `/admin/w/${workspaces[0].id}`;
+          return;
+        }
+        if (application?.status === 'pending') {
+          router.push('/seller/pending');
+          return;
+        }
+        if (application?.status === 'rejected') {
+          router.push('/seller/rejected');
+          return;
+        }
+        router.push('/seller/apply');
         return;
       }
 
@@ -119,6 +164,7 @@ export function AuthView({ mode }: { mode: 'login' | 'register' }) {
     const data = await readJson(res);
     if (!res.ok) throw new Error(typeof data?.message === 'string' ? data.message : 'Auth failed');
     setCustomerSession(data.sessionToken);
+    if (mode === 'register') setInfo('Account created. You can shop and manage orders in your portal.');
     router.push('/portal');
   }
 
@@ -143,7 +189,7 @@ export function AuthView({ mode }: { mode: 'login' | 'register' }) {
       <PageHeader
         eyebrow="Account"
         title={mode === 'login' ? 'Log in' : 'Create account'}
-        description="Customers shop and track orders. Sellers manage catalog and fulfillment."
+        description="One identity. Switch between customer and seller context when approved."
       />
       <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
         {(['customer', 'seller'] as const).map((r) => (
@@ -155,26 +201,51 @@ export function AuthView({ mode }: { mode: 'login' | 'register' }) {
       <Card padding={24}>
         <form onSubmit={onSubmit} style={{ display: 'grid', gap: 12 }}>
           {mode === 'register' ? (
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+          ) : null}
+          {mode === 'register' && role === 'seller' ? (
+            <>
+              <Input
+                required
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                placeholder="Store name"
+              />
+              <TextArea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Tell us what you sell (optional)"
+              />
+              <Alert tone="info" title="Application required">
+                Seller access is granted after Super Admin review. You will not get a store until approved.
+              </Alert>
+            </>
           ) : null}
           <Input
             required
-            type={role === 'seller' ? 'text' : 'email'}
+            type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder={role === 'seller' ? 'Email or admin name' : 'Email'}
+            placeholder="Email"
           />
           <Input
             required
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Password"
-            minLength={6}
+            placeholder="Password (min 8)"
+            minLength={8}
           />
-          {error ? <p style={{ color: 'var(--ns-danger)', margin: 0 }}>{error}</p> : null}
+          {error ? <Alert tone="danger">{error}</Alert> : null}
+          {info ? <Alert tone="success">{info}</Alert> : null}
           <Button type="submit" disabled={saving}>
-            {saving ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Register'}
+            {saving
+              ? 'Please wait…'
+              : mode === 'login'
+                ? 'Log in'
+                : role === 'seller'
+                  ? 'Submit seller application'
+                  : 'Register'}
           </Button>
           {googleEnabled ? (
             <Button type="button" variant="secondary" onClick={googleAuth}>
@@ -182,17 +253,22 @@ export function AuthView({ mode }: { mode: 'login' | 'register' }) {
             </Button>
           ) : null}
         </form>
-        <p style={{ marginTop: 16, fontSize: 13, color: 'var(--ns-muted)' }}>
+        <div style={{ marginTop: 16, fontSize: 13, color: 'var(--ns-muted)', display: 'grid', gap: 8 }}>
           {mode === 'login' ? (
             <>
-              No account? <Link href={`/register?role=${role}`}>Register</Link>
+              <span>
+                No account? <Link href={`/register?role=${role}`}>Register</Link>
+              </span>
+              <span>
+                <Link href="/forgot-password">Forgot password?</Link>
+              </span>
             </>
           ) : (
-            <>
+            <span>
               Have an account? <Link href={`/login?role=${role}`}>Log in</Link>
-            </>
+            </span>
           )}
-        </p>
+        </div>
       </Card>
     </main>
   );

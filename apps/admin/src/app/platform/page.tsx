@@ -1,76 +1,164 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Button, Card, PageHeader } from '@neostore/ui';
+import { Button, Card, Icon, PageHeader, Skeleton, type IconName } from '@neostore/ui';
+import { api } from '../../lib/api';
+import { loadSession } from '../../lib/session';
 
-/** Super Admin route group placeholder — full modules in next slice. */
+/** Only real workflows — incomplete surfaces stay off the home grid. */
+const modules: {
+  title: string;
+  desc: string;
+  href: string;
+  icon: IconName;
+  countKey?: 'pendingSellers' | 'openTickets' | 'sellerCount';
+}[] = [
+  {
+    title: 'Sellers',
+    desc: 'Applications, approve or suspend workspaces.',
+    href: '/platform/sellers',
+    icon: 'store',
+    countKey: 'pendingSellers',
+  },
+  {
+    title: 'Settlements',
+    desc: 'Pay out available seller balances.',
+    href: '/platform/settlements',
+    icon: 'chart',
+  },
+  {
+    title: 'Wallets',
+    desc: 'See available balances across stores.',
+    href: '/platform/wallets',
+    icon: 'wallet',
+    countKey: 'sellerCount',
+  },
+  {
+    title: 'Tickets',
+    desc: 'Marketplace support queue.',
+    href: '/platform/tickets',
+    icon: 'inbox',
+    countKey: 'openTickets',
+  },
+  {
+    title: 'Extensions',
+    desc: 'Install and manage add-ons safely.',
+    href: '/platform/extensions',
+    icon: 'layers',
+  },
+  {
+    title: 'Updates',
+    desc: 'Check and apply platform releases.',
+    href: '/platform/updates',
+    icon: 'refresh',
+  },
+  {
+    title: 'Settings',
+    desc: 'Mail, sign-in, and store defaults.',
+    href: '/platform/settings',
+    icon: 'settings',
+  },
+];
+
+type Counts = {
+  pendingSellers: number | null;
+  openTickets: number | null;
+  sellerCount: number | null;
+};
+
+function countLabel(key: NonNullable<(typeof modules)[number]['countKey']>, counts: Counts) {
+  const n = counts[key];
+  if (n == null) return null;
+  if (key === 'pendingSellers') return n === 0 ? 'No pending applications' : `${n} pending`;
+  if (key === 'openTickets') return n === 0 ? 'No open tickets' : `${n} tickets`;
+  if (key === 'sellerCount') return n === 0 ? 'No seller wallets yet' : `${n} stores`;
+  return null;
+}
+
 export default function PlatformHome() {
+  const [counts, setCounts] = useState<Counts>({
+    pendingSellers: null,
+    openTickets: null,
+    sellerCount: null,
+  });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const s = loadSession();
+    if (!s?.token) {
+      setLoading(false);
+      return;
+    }
+    const token = s.token;
+    Promise.allSettled([
+      api<any[]>('/admin/platform/applications', { token }),
+      api<any[]>('/admin/platform/tickets', { token }),
+      api<any[]>('/admin/platform/sellers', { token }),
+    ])
+      .then(([appsRes, ticketsRes, sellersRes]) => {
+        const apps = appsRes.status === 'fulfilled' && Array.isArray(appsRes.value) ? appsRes.value : [];
+        const tickets =
+          ticketsRes.status === 'fulfilled' && Array.isArray(ticketsRes.value) ? ticketsRes.value : [];
+        const sellers =
+          sellersRes.status === 'fulfilled' && Array.isArray(sellersRes.value) ? sellersRes.value : [];
+        setCounts({
+          pendingSellers:
+            appsRes.status === 'fulfilled'
+              ? apps.filter((a) => String(a.status).toLowerCase() === 'pending').length
+              : null,
+          openTickets: ticketsRes.status === 'fulfilled' ? tickets.length : null,
+          sellerCount: sellersRes.status === 'fulfilled' ? sellers.length : null,
+        });
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
   return (
-    <main className="ns-container" style={{ paddingTop: 40, paddingBottom: 48 }}>
+    <>
       <PageHeader
-        eyebrow="Super Admin"
-        title="Platform"
-        description="Route reserved for marketplace-wide ops: sellers, payments, system, website."
-        actions={
-          <Link href="/">
-            <Button variant="secondary" size="sm">
-              Back
-            </Button>
-          </Link>
-        }
+        eyebrow="Platform"
+        title="Home"
+        description="Operate the marketplace — sellers, money, support, and system health."
       />
-      <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
-        <Card>
-          <strong>Extensions</strong>
-          <p style={{ margin: '8px 0 12px', color: 'var(--ns-muted)', fontSize: 13 }}>
-            Plugins & themes — install, enable, deactivate (data kept).
-          </p>
-          <Link href="/platform/extensions">
-            <Button size="sm">Manage extensions</Button>
-          </Link>
-        </Card>
-        <Card>
-          <strong>System updates</strong>
-          <p style={{ margin: '8px 0 12px', color: 'var(--ns-muted)', fontSize: 13 }}>
-            Check GitHub releases and deploy GHCR images (DB migrates on API boot).
-          </p>
-          <Link href="/platform/updates">
-            <Button size="sm">Check updates</Button>
-          </Link>
-        </Card>
-        <Card>
-          <strong>Platform settings</strong>
-          <p style={{ margin: '8px 0 12px', color: 'var(--ns-muted)', fontSize: 13 }}>SMTP, Google OAuth, crypto assets.</p>
-          <Link href="/platform/settings">
-            <Button size="sm" variant="secondary">
-              Open settings
-            </Button>
-          </Link>
-        </Card>
-        <Card>
-          <strong>Website / Homepage</strong>
-          <p style={{ margin: '8px 0 12px', color: 'var(--ns-muted)', fontSize: 13 }}>
-            Edit the primary shop homepage via Seller → Homepage designer for that workspace.
-          </p>
-          <Link href="/">
-            <Button size="sm" variant="secondary">
-              Open workspaces
-            </Button>
-          </Link>
-        </Card>
-        {['Sellers', 'Wallets', 'Payments', 'Telegram', 'Tickets', 'System'].map((m) => (
-          <Card key={m}>
-            <strong>{m}</strong>
-            <p style={{ margin: '8px 0 0', color: 'var(--ns-muted)', fontSize: 13 }}>
-              {m === 'Tickets' ? (
-                <Link href="/platform/tickets">Open queue</Link>
-              ) : (
-                'Designed — iterate next'
-              )}
-            </p>
-          </Card>
-        ))}
-      </div>
-    </main>
+      {loading ? (
+        <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} height={140} radius={16} />
+          ))}
+        </div>
+      ) : (
+        <div
+          style={{
+            display: 'grid',
+            gap: 12,
+            gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+          }}
+        >
+          {modules.map((m) => {
+            const hint = m.countKey ? countLabel(m.countKey, counts) : null;
+            return (
+              <Link key={m.href} href={m.href} style={{ textDecoration: 'none', color: 'inherit' }}>
+                <Card padding={18} style={{ height: '100%', transition: 'border-color 120ms ease' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <Icon name={m.icon} size={18} />
+                    <strong style={{ fontFamily: 'var(--ns-font-display)' }}>{m.title}</strong>
+                  </div>
+                  <p style={{ margin: 0, color: 'var(--ns-muted)', fontSize: 13, lineHeight: 1.45 }}>{m.desc}</p>
+                  {hint ? (
+                    <p style={{ margin: '10px 0 0', fontSize: 13, fontWeight: 600 }}>{hint}</p>
+                  ) : null}
+                  <div style={{ marginTop: 14 }}>
+                    <Button size="sm" variant="secondary">
+                      Open
+                    </Button>
+                  </div>
+                </Card>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </>
   );
 }

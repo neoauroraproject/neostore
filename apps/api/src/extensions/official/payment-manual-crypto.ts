@@ -1,12 +1,28 @@
 import type { PaymentGatewayExtension } from '../types';
 
+/** Manual crypto — never auto-marks paid via public webhook. Staff approve only. */
 export const manualCryptoPayment: PaymentGatewayExtension = {
   type: 'payment_gateway',
   id: 'neostore.payment.manual_crypto',
-  async createIntent(_ctx, input) {
-    return { method: 'manual_crypto', status: 'awaiting_receipt', ...input };
+  async createIntent(ctx, input) {
+    const instructions = String(ctx.settings.instructions || '').trim();
+    const address = String(ctx.settings.walletAddress || ctx.settings.address || '').trim();
+    const network = String(ctx.settings.network || '').trim();
+    const asset = String(ctx.settings.asset || ctx.settings.currency || '').trim();
+    return {
+      method: 'manual_crypto',
+      status: 'awaiting_receipt',
+      payee: {
+        address: address || null,
+        network: network || null,
+        asset: asset || null,
+        instructions: instructions || null,
+      },
+      configured: Boolean(address || instructions),
+      ...input,
+    };
   },
-  async verify(_ctx, input) {
-    return { ok: Boolean(input.receiptText || input.receiptImage || input.txHash), ref: 'manual_crypto' };
+  async verify(_ctx, _input) {
+    return { ok: false, paid: false, reason: 'manual_requires_staff_approval' };
   },
 };

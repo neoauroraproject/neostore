@@ -126,9 +126,19 @@ export class GoogleOAuthService {
       googleSub: profile.sub,
       email: profile.email,
       name: profile.name,
+      intent: 'seller',
     });
     const admin = (process.env.ADMIN_PUBLIC_URL || '/admin').replace(/\/$/, '');
-    const redirect = state.redirect || `${admin}/?google_token=${encodeURIComponent(result.token)}`;
+    const hasWorkspace = (result.workspaces || []).length > 0;
+    const appStatus = result.application?.status;
+    let redirect = `${admin}/?google_token=${encodeURIComponent(result.token)}`;
+    if (!hasWorkspace && appStatus === 'pending') {
+      redirect = `${(process.env.STOREFRONT_PUBLIC_URL || '').replace(/\/$/, '')}/seller/pending?token=${encodeURIComponent(result.token)}`;
+    } else if (!hasWorkspace && appStatus === 'rejected') {
+      redirect = `${(process.env.STOREFRONT_PUBLIC_URL || '').replace(/\/$/, '')}/seller/rejected?token=${encodeURIComponent(result.token)}`;
+    } else if (state.redirect) {
+      redirect = state.redirect;
+    }
     return { redirect, ...result };
   }
 }

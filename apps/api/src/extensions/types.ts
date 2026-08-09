@@ -1,111 +1,53 @@
-export type ExtensionType =
-  | 'payment_gateway'
-  | 'product_type'
-  | 'delivery_provider'
-  | 'email_provider'
-  | 'notification_provider'
-  | 'auth_provider'
-  | 'theme'
-  | 'widget'
-  | 'report'
-  | 'importer'
-  | 'exporter'
-  | 'integration'
-  | 'automation'
-  | 'ai_provider'
-  | 'analytics'
-  | 'shipping_provider';
+/**
+ * Core extension types — keep payment/delivery/theme contracts here;
+ * shared catalog lives in @neostore/sdk.
+ */
+export type {
+  ExtensionType,
+  Permission,
+  ExtensionManifest,
+  ExtensionContributes,
+  ExtensionMenuContribution,
+  ExtensionSettingField,
+  MenuLocation,
+  CoreEventName,
+  CoreHookName,
+} from '@neostore/sdk';
 
-export type Permission =
-  | 'payment'
-  | 'notification'
-  | 'settings'
-  | 'products'
-  | 'orders'
-  | 'reports'
-  | 'storage'
-  | 'webhook'
-  | 'users';
+export type { OfficialApiSurface } from '@neostore/sdk';
 
-export type MenuLocation = 'admin.platform' | 'admin.seller' | 'storefront.account';
-
-export interface ExtensionMenuContribution {
-  location: MenuLocation;
-  label: string;
-  href: string;
-  icon?: string;
-  order?: number;
-}
-
-export interface ExtensionSettingField {
-  key: string;
-  type: 'string' | 'number' | 'boolean' | 'secret' | 'json';
-  label?: string;
-  required?: boolean;
-}
-
-export interface ExtensionContributes {
-  menus?: ExtensionMenuContribution[];
-  settings?: ExtensionSettingField[];
-  webhooks?: string[];
-  theme?: {
-    sections?: string[];
-    tokens?: Record<string, string>;
-    layouts?: string[];
-  };
-}
-
-export interface ExtensionManifest {
-  id: string;
-  name: string;
-  description: string;
-  author: string;
-  version: string;
-  type: ExtensionType;
-  compatibility: { minCore: string; maxCore?: string };
-  permissions: Permission[];
-  dependencies?: string[];
-  homepage?: string;
-  repository?: string;
-  entry?: string;
-  main?: string;
-  contributes?: ExtensionContributes;
-  official?: boolean;
-}
+export type HookName = import('@neostore/sdk').CoreHookName;
 
 export interface ExtensionContext {
   workspaceId?: string;
-  api: OfficialApiSurface;
+  api: import('@neostore/sdk').OfficialApiSurface;
   log: (level: 'info' | 'warn' | 'error', msg: string, meta?: Record<string, unknown>) => void;
-  hasPermission: (p: Permission) => boolean;
+  hasPermission: (p: import('@neostore/sdk').Permission) => boolean;
   settings: Record<string, unknown>;
 }
 
-export interface OfficialApiSurface {
-  products: { list(workspaceId: string): Promise<unknown[]> };
-  orders: { get(workspaceId: string, orderId: string): Promise<unknown | null> };
-  settings: {
-    get(workspaceId: string, key: string): Promise<unknown>;
-    set(workspaceId: string, key: string, value: unknown): Promise<void>;
-  };
-  notifications: {
-    notify(input: {
-      workspaceId: string;
-      customerId?: string;
-      title: string;
-      message: string;
-      type: string;
-    }): Promise<void>;
-  };
-  storage: { put(path: string, data: Buffer | string): Promise<string> };
-  logger: { info(msg: string, meta?: Record<string, unknown>): void };
+export interface PaymentVerifyInput {
+  payload: Record<string, unknown>;
+  headers?: Record<string, string | string[] | undefined>;
+  rawBody?: string;
+  signature?: string;
+}
+
+export interface PaymentVerifyResult {
+  ok: boolean;
+  paid?: boolean;
+  ref?: string;
+  eventId?: string;
+  reason?: string;
+  amount?: number;
+  currency?: string;
 }
 
 export interface PaymentGatewayExtension {
   type: 'payment_gateway';
   id: string;
   createIntent?(ctx: ExtensionContext, input: Record<string, unknown>): Promise<Record<string, unknown>>;
-  verify?(ctx: ExtensionContext, input: Record<string, unknown>): Promise<{ ok: boolean; ref?: string }>;
+  verify?(ctx: ExtensionContext, input: PaymentVerifyInput | Record<string, unknown>): Promise<PaymentVerifyResult>;
 }
 
 export interface DeliveryProviderExtension {
@@ -128,6 +70,31 @@ export interface ThemeExtension {
   type: 'theme';
   id: string;
   defaultSections?: Record<string, unknown>;
+  schema?: import('@neostore/theme').ThemeSettingField[];
+  defaults?: Record<string, unknown>;
+}
+
+export interface NotificationProviderExtension {
+  type: 'notification_provider';
+  id: string;
+  send?(ctx: ExtensionContext, input: { title: string; message: string; channel?: string; meta?: Record<string, unknown> }): Promise<void>;
+}
+
+export interface EmailProviderExtension {
+  type: 'email_provider';
+  id: string;
+  send?(ctx: ExtensionContext, input: { to: string; subject: string; html?: string; text?: string }): Promise<void>;
+}
+
+export interface AuthProviderExtension {
+  type: 'auth_provider';
+  id: string;
+}
+
+export interface IntegrationExtension {
+  type: string;
+  id: string;
+  onEvent?(ctx: ExtensionContext, event: string, payload: Record<string, unknown>): Promise<void>;
 }
 
 export interface AccessInfo {
@@ -156,33 +123,8 @@ export type AnyExtension =
   | DeliveryProviderExtension
   | ProductTypeExtension
   | ThemeExtension
-  | { type: ExtensionType; id: string; [k: string]: unknown };
-
-export type CoreEventName =
-  | 'UserCreated'
-  | 'CustomerRegistered'
-  | 'OrderCreated'
-  | 'PaymentCompleted'
-  | 'ProductPurchased'
-  | 'ProductUpdated'
-  | 'WalletDeposited'
-  | 'WalletRefunded'
-  | 'ExtensionInstalled'
-  | 'ExtensionEnabled'
-  | 'ExtensionDisabled'
-  | 'ExtensionUninstalled';
-
-export type CoreHookName =
-  | 'beforeLogin'
-  | 'afterLogin'
-  | 'beforeOrderCreate'
-  | 'afterOrderCreate'
-  | 'beforePayment'
-  | 'afterPayment'
-  | 'beforeFulfillment'
-  | 'afterFulfillment'
-  | 'beforeWalletDeposit'
-  | 'afterWalletDeposit';
-
-/** Backwards-compatible name used by the hook dispatcher. */
-export type HookName = CoreHookName;
+  | NotificationProviderExtension
+  | EmailProviderExtension
+  | AuthProviderExtension
+  | IntegrationExtension
+  | { type: string; id: string; [k: string]: unknown };

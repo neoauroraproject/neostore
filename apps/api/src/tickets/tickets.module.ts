@@ -17,12 +17,14 @@ import { AuthGuard } from '@nestjs/passport';
 import { PrismaService } from '../prisma/prisma.service';
 import { hashToken } from '../auth/auth.module';
 import { WorkspaceGuardService, CatalogModule } from '../catalog/catalog.module';
+import { EventBus } from '../extensions/event-bus';
 
 @Injectable()
 export class TicketsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: WorkspaceGuardService,
+    private readonly events: EventBus,
   ) {}
 
   private async customerFromSession(raw?: string) {
@@ -43,7 +45,7 @@ export class TicketsService {
   ) {
     const customer = await this.customerFromSession(sessionToken);
     if (!body.subject?.trim() || !body.body?.trim()) throw new BadRequestException('subject and body required');
-    return this.prisma.ticket.create({
+    const ticket = await this.prisma.ticket.create({
       data: {
         workspaceId: customer.workspaceId,
         customerId: customer.id,
@@ -60,6 +62,13 @@ export class TicketsService {
       },
       include: { messages: true },
     });
+    await this.events.emit('TicketCreated', {
+      ticketId: ticket.id,
+      workspaceId: customer.workspaceId,
+      customerId: customer.id,
+      kind: ticket.kind,
+    });
+    return ticket;
   }
 
   async listCustomerTickets(sessionToken: string) {
@@ -78,7 +87,7 @@ export class TicketsService {
   ) {
     await this.access.requireMember(userId, workspaceId);
     if (!body.subject?.trim() || !body.body?.trim()) throw new BadRequestException('subject and body required');
-    return this.prisma.ticket.create({
+    const ticket = await this.prisma.ticket.create({
       data: {
         workspaceId,
         userId,
@@ -95,6 +104,13 @@ export class TicketsService {
       },
       include: { messages: true },
     });
+    await this.events.emit('TicketCreated', {
+      ticketId: ticket.id,
+      workspaceId,
+      userId,
+      kind: ticket.kind,
+    });
+    return ticket;
   }
 
   async listSellerTickets(userId: string, workspaceId: string) {

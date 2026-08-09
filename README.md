@@ -31,7 +31,10 @@ Paths: `/opt/neostore` · Caddy on **80/443**
 
 - Shop: `https://YOUR_DOMAIN/`
 - Admin: `https://YOUR_DOMAIN/admin`
-- API docs: `https://YOUR_DOMAIN/api/docs`
+- Health: `https://YOUR_DOMAIN/api/health`
+- API docs (non-prod or `ENABLE_SWAGGER=true`): `https://YOUR_DOMAIN/api/docs`
+
+Ops: `install/backup.sh` · `install/restore.sh` · Phase 6 readiness: [`docs/PHASE6-READINESS.md`](docs/PHASE6-READINESS.md)
 
 ```bash
 sudo bash /opt/neostore/install/neostore.sh

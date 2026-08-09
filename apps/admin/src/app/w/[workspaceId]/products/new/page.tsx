@@ -1,33 +1,46 @@
 'use client';
 
 import type { FormEvent } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { Button, Card, EmptyState, Input, PageHeader } from '@neostore/ui';
+import {
+  Alert,
+  Button,
+  Card,
+  EmptyState,
+  Input,
+  PageHeader,
+  Select,
+  TextArea,
+} from '@neostore/ui';
 import { SellerShell, useSellerSession } from '../../../../../components/SellerShell';
 import { API, api, workspacePath } from '../../../../../lib/api';
 
 const fieldLabel: React.CSSProperties = { display: 'grid', gap: 6, fontSize: 13, fontWeight: 600 };
-const selectStyle: React.CSSProperties = {
-  height: 44,
-  borderRadius: 12,
-  border: '1px solid var(--ns-border)',
-  padding: '0 12px',
-  background: 'var(--ns-surface-elevated)',
-};
+
+const STEPS = [
+  { id: 'basic', label: 'Basic' },
+  { id: 'delivery', label: 'Delivery' },
+  { id: 'pricing', label: 'Pricing' },
+  { id: 'publish', label: 'Publishing' },
+] as const;
+
+type InstantKind = 'voucher' | 'file' | 'api' | 'custom';
 
 export default function NewProductPage() {
   const params = useParams<{ workspaceId: string }>();
   const workspaceId = params.workspaceId;
   const session = useSellerSession(workspaceId);
   const router = useRouter();
+  const [step, setStep] = useState(0);
   const [categories, setCategories] = useState<any[]>([]);
   const [blueprints, setBlueprints] = useState<any[]>([]);
   const [pools, setPools] = useState<any[]>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [instantKind, setInstantKind] = useState<InstantKind>('voucher');
   const [form, setForm] = useState({
     name: '',
     description: '',
@@ -39,6 +52,7 @@ export default function NewProductPage() {
     priceUsd: '',
     priceToman: '',
     deliverWithinMinutes: '60',
+    processingInstructions: '',
     imageUrl: '',
     featured: false,
     visible: true,
@@ -74,12 +88,17 @@ export default function NewProductPage() {
         setForm((f) => ({
           ...f,
           categoryId: cats?.[0]?.id || '',
-          blueprintId: nextBps.find((b: any) => b.providerType === 'neostore.delivery.manual')?.id || nextBps[0]?.id || '',
+          blueprintId:
+            nextBps.find((b: any) => b.providerType === 'neostore.delivery.manual')?.id ||
+            nextBps[0]?.id ||
+            '',
           poolId: poolList?.[0]?.id || '',
         }));
       })
       .catch((e) => setError(e.message));
   }, [session?.token, workspaceId]);
+
+  const instantAvailable = instantKind === 'voucher';
 
   async function uploadImage(file: File) {
     if (!session?.token) return;
@@ -115,6 +134,9 @@ export default function NewProductPage() {
         }));
       return manual.id;
     }
+    if (!instantAvailable) {
+      throw new Error(`${instantKind} delivery requires a delivery plugin that is not installed.`);
+    }
     if (!form.poolId) throw new Error('Select a voucher pool for instant delivery');
     const existing = blueprints.find((b) => {
       if (b.providerType !== 'neostore.delivery.entitlement_code') return false;
@@ -135,17 +157,60 @@ export default function NewProductPage() {
     return created.id;
   }
 
+  function validateStep(i: number): string | null {
+    if (i === 0) {
+      if (!form.name.trim()) return 'Product name is required.';
+      if (!form.categoryId) return 'Select a category.';
+    }
+    if (i === 1) {
+      if (form.deliveryMode === 'instant') {
+        if (!instantAvailable) return 'Choose Voucher Pool or switch to Manual delivery.';
+        if (!form.poolId) return 'Select a voucher pool.';
+      }
+    }
+    if (i === 2) {
+      if (form.priceUsd === '' || Number.isNaN(Number(form.priceUsd))) return 'USD price is required.';
+    }
+    return null;
+  }
+
+  function next() {
+    const err = validateStep(step);
+    if (err) {
+      setError(err);
+      return;
+    }
+    setError('');
+    setStep((s) => Math.min(STEPS.length - 1, s + 1));
+  }
+
+  function back() {
+    setError('');
+    setStep((s) => Math.max(0, s - 1));
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!session?.token) return;
-    if (!form.categoryId) {
-      setError('Create a category first, then select it.');
-      return;
+    for (let i = 0; i < STEPS.length; i++) {
+      const err = validateStep(i);
+      if (err) {
+        setStep(i);
+        setError(err);
+        return;
+      }
     }
     setSaving(true);
     setError('');
     try {
       const blueprintId = await resolveBlueprintId();
+      const typeFields: Record<string, unknown> = {};
+      if (form.deliveryMode === 'manual' && form.processingInstructions.trim()) {
+        typeFields.processingInstructions = form.processingInstructions.trim();
+      }
+      if (form.deliveryMode === 'instant') {
+        typeFields.instantKind = instantKind;
+      }
       await api(workspacePath(workspaceId, '/products'), {
         method: 'POST',
         token: session.token,
@@ -166,6 +231,7 @@ export default function NewProductPage() {
           stockUnlimited: form.deliveryMode !== 'instant',
           priceBase: form.priceBase || 'USD',
           acceptedAssets: form.acceptedAssets,
+          typeFields,
         }),
       });
       router.push(`/w/${workspaceId}/products`);
@@ -176,11 +242,26 @@ export default function NewProductPage() {
     }
   }
 
+  const summary = useMemo(
+    () => ({
+      name: form.name || 'Untitled',
+      type: form.type,
+      delivery:
+        form.deliveryMode === 'manual'
+          ? `Manual · ${form.deliverWithinMinutes}m SLA`
+          : `Instant · ${instantKind}`,
+      price: `${form.priceUsd || 0} ${form.priceBase}`,
+      visibility: form.visible ? 'Visible' : 'Hidden',
+    }),
+    [form, instantKind],
+  );
+
   return (
     <SellerShell workspaceId={workspaceId}>
       <PageHeader
-        eyebrow="Products"
+        eyebrow="Catalog"
         title="New product"
+        description="Guided create — fields adapt to product type and delivery mode."
         actions={
           <Link href={`/w/${workspaceId}/products`}>
             <Button variant="secondary" size="sm">
@@ -201,145 +282,321 @@ export default function NewProductPage() {
           }
         />
       ) : (
-        <Card padding={24} style={{ maxWidth: 640 }}>
-          <form onSubmit={onSubmit} style={{ display: 'grid', gap: 14 }}>
-            <label style={fieldLabel}>
-              Name
-              <Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </label>
-            <label style={fieldLabel}>
-              Description
-              <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            </label>
-            <label style={fieldLabel}>
-              Image
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void uploadImage(f);
-                }}
-              />
-              {uploading ? <span style={{ color: 'var(--ns-muted)' }}>Uploading…</span> : null}
-              {form.imageUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={form.imageUrl} alt="" style={{ width: 120, height: 80, objectFit: 'cover', borderRadius: 10 }} />
-              ) : null}
-            </label>
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
-              <label style={fieldLabel}>
-                Type
-                <select style={selectStyle} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-                  {['Digital', 'Voucher', 'License', 'Subscription', 'Service'].map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label style={fieldLabel}>
-                Delivery
-                <select
-                  style={selectStyle}
-                  value={form.deliveryMode}
-                  onChange={(e) => setForm({ ...form, deliveryMode: e.target.value })}
+        <div style={{ maxWidth: 720, display: 'grid', gap: 16 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(${STEPS.length}, 1fr)`,
+              gap: 8,
+            }}
+          >
+            {STEPS.map((s, i) => {
+              const active = i === step;
+              const done = i < step;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    if (i < step) setStep(i);
+                  }}
+                  style={{
+                    textAlign: 'left',
+                    padding: '12px 14px',
+                    borderRadius: 12,
+                    border: `1px solid ${active ? 'var(--ns-accent)' : 'var(--ns-border)'}`,
+                    background: active ? 'var(--ns-accent-soft)' : 'var(--ns-surface-elevated)',
+                    color: active ? 'var(--ns-accent-ink)' : done ? 'var(--ns-ink)' : 'var(--ns-muted)',
+                    cursor: i <= step ? 'pointer' : 'default',
+                    fontWeight: 700,
+                    fontSize: 13,
+                  }}
                 >
-                  <option value="manual">Delayed (manual)</option>
-                  <option value="instant">Instant (voucher pool)</option>
-                </select>
-              </label>
-            </div>
-            {form.deliveryMode === 'instant' ? (
-              <label style={fieldLabel}>
-                Voucher pool
-                {pools.length === 0 ? (
-                  <p style={{ margin: 0, color: 'var(--ns-danger)', fontWeight: 500 }}>
-                    No pools — <Link href={`/w/${workspaceId}/inventory`}>create one</Link> first.
-                  </p>
-                ) : (
-                  <select
-                    required
-                    style={selectStyle}
-                    value={form.poolId}
-                    onChange={(e) => setForm({ ...form, poolId: e.target.value })}
-                  >
-                    {pools.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.remaining} left)
-                      </option>
+                  <span style={{ display: 'block', fontSize: 11, opacity: 0.75, marginBottom: 4 }}>
+                    Step {i + 1}
+                  </span>
+                  {s.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <Card padding={24}>
+            <form onSubmit={onSubmit} style={{ display: 'grid', gap: 14 }}>
+              {step === 0 ? (
+                <>
+                  <label style={fieldLabel}>
+                    Name
+                    <Input
+                      required
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="Product name"
+                    />
+                  </label>
+                  <label style={fieldLabel}>
+                    Description
+                    <TextArea
+                      value={form.description}
+                      onChange={(e) => setForm({ ...form, description: e.target.value })}
+                      placeholder="What customers receive"
+                    />
+                  </label>
+                  <label style={fieldLabel}>
+                    Category
+                    <Select
+                      required
+                      value={form.categoryId}
+                      onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
+                    >
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label style={fieldLabel}>
+                    Product type
+                    <Select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                      {['Digital', 'Voucher', 'License', 'Subscription', 'Service'].map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label style={fieldLabel}>
+                    Image
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void uploadImage(f);
+                      }}
+                    />
+                    {uploading ? <span style={{ color: 'var(--ns-muted)' }}>Uploading…</span> : null}
+                    {form.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={form.imageUrl}
+                        alt=""
+                        style={{ width: 120, height: 80, objectFit: 'cover', borderRadius: 10 }}
+                      />
+                    ) : null}
+                  </label>
+                </>
+              ) : null}
+
+              {step === 1 ? (
+                <>
+                  <label style={fieldLabel}>
+                    Delivery mode
+                    <Select
+                      value={form.deliveryMode}
+                      onChange={(e) => setForm({ ...form, deliveryMode: e.target.value })}
+                    >
+                      <option value="manual">Manual delivery</option>
+                      <option value="instant">Instant delivery</option>
+                    </Select>
+                  </label>
+
+                  {form.deliveryMode === 'instant' ? (
+                    <>
+                      <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(2, 1fr)' }}>
+                        {(
+                          [
+                            ['voucher', 'Voucher pool'],
+                            ['file', 'File'],
+                            ['api', 'API'],
+                            ['custom', 'Custom'],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setInstantKind(id)}
+                            style={{
+                              padding: 14,
+                              borderRadius: 12,
+                              border: `1px solid ${instantKind === id ? 'var(--ns-accent)' : 'var(--ns-border)'}`,
+                              background: instantKind === id ? 'var(--ns-accent-soft)' : 'var(--ns-surface)',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {instantKind === 'voucher' ? (
+                        <label style={fieldLabel}>
+                          Voucher pool
+                          {pools.length === 0 ? (
+                            <Alert tone="warning" title="No pools">
+                              <Link href={`/w/${workspaceId}/inventory`}>Create an inventory pool</Link> first.
+                            </Alert>
+                          ) : (
+                            <Select
+                              required
+                              value={form.poolId}
+                              onChange={(e) => setForm({ ...form, poolId: e.target.value })}
+                            >
+                              {pools.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} ({p.remaining} left)
+                                </option>
+                              ))}
+                            </Select>
+                          )}
+                        </label>
+                      ) : (
+                        <Alert tone="warning" title={`${instantKind} delivery not installed`}>
+                          Only Voucher Pool is wired through the entitlement_code delivery plugin. Install a matching
+                          delivery extension or switch to Manual.
+                        </Alert>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <label style={fieldLabel}>
+                        SLA — deliver within (minutes)
+                        <Input
+                          type="number"
+                          min={1}
+                          value={form.deliverWithinMinutes}
+                          onChange={(e) => setForm({ ...form, deliverWithinMinutes: e.target.value })}
+                        />
+                      </label>
+                      <label style={fieldLabel}>
+                        Processing instructions
+                        <TextArea
+                          value={form.processingInstructions}
+                          onChange={(e) => setForm({ ...form, processingInstructions: e.target.value })}
+                          placeholder="Internal notes for operators fulfilling this product"
+                        />
+                      </label>
+                    </>
+                  )}
+                </>
+              ) : null}
+
+              {step === 2 ? (
+                <>
+                  <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+                    <label style={fieldLabel}>
+                      Price USD
+                      <Input
+                        required
+                        value={form.priceUsd}
+                        onChange={(e) => setForm({ ...form, priceUsd: e.target.value })}
+                      />
+                    </label>
+                    <label style={fieldLabel}>
+                      Price IRT
+                      <Input
+                        value={form.priceToman}
+                        onChange={(e) => setForm({ ...form, priceToman: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                  <label style={fieldLabel}>
+                    Price base
+                    <Select
+                      value={form.priceBase}
+                      onChange={(e) => setForm({ ...form, priceBase: e.target.value })}
+                    >
+                      <option value="USD">USD</option>
+                      <option value="USDT">USDT</option>
+                    </Select>
+                  </label>
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    <strong style={{ fontSize: 13 }}>Accepted crypto assets</strong>
+                    {ASSETS.map((a) => (
+                      <label key={a.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
+                        <input
+                          type="checkbox"
+                          checked={form.acceptedAssets.includes(a.id)}
+                          onChange={(e) => {
+                            const set = new Set(form.acceptedAssets);
+                            if (e.target.checked) set.add(a.id);
+                            else set.delete(a.id);
+                            setForm({ ...form, acceptedAssets: [...set] });
+                          }}
+                        />
+                        {a.label}
+                      </label>
                     ))}
-                  </select>
-                )}
-              </label>
-            ) : (
-              <label style={fieldLabel}>
-                Deliver within (minutes)
-                <Input
-                  type="number"
-                  min={1}
-                  value={form.deliverWithinMinutes}
-                  onChange={(e) => setForm({ ...form, deliverWithinMinutes: e.target.value })}
-                />
-              </label>
-            )}
-            <div style={{ display: 'grid', gap: 8 }}>
-              <strong style={{ fontSize: 13 }}>Accepted crypto assets</strong>
-              {ASSETS.map((a) => (
-                <label key={a.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
-                  <input
-                    type="checkbox"
-                    checked={form.acceptedAssets.includes(a.id)}
-                    onChange={(e) => {
-                      const set = new Set(form.acceptedAssets);
-                      if (e.target.checked) set.add(a.id);
-                      else set.delete(a.id);
-                      setForm({ ...form, acceptedAssets: [...set] });
+                  </div>
+                </>
+              ) : null}
+
+              {step === 3 ? (
+                <>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gap: 8,
+                      padding: 14,
+                      borderRadius: 12,
+                      background: 'var(--ns-surface-sunken)',
+                      fontSize: 14,
                     }}
-                  />
-                  {a.label}
-                </label>
-              ))}
-            </div>
-            <label style={fieldLabel}>
-              Category
-              <select
-                required
-                style={selectStyle}
-                value={form.categoryId}
-                onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
-              <label style={fieldLabel}>
-                Price USD
-                <Input required value={form.priceUsd} onChange={(e) => setForm({ ...form, priceUsd: e.target.value })} />
-              </label>
-              <label style={fieldLabel}>
-                Price IRT
-                <Input value={form.priceToman} onChange={(e) => setForm({ ...form, priceToman: e.target.value })} />
-              </label>
-            </div>
-            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
-              <input type="checkbox" checked={form.featured} onChange={(e) => setForm({ ...form, featured: e.target.checked })} />
-              Featured
-            </label>
-            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
-              <input type="checkbox" checked={form.visible} onChange={(e) => setForm({ ...form, visible: e.target.checked })} />
-              Visible in store
-            </label>
-            {error ? <p style={{ color: 'var(--ns-danger)', margin: 0 }}>{error}</p> : null}
-            <Button type="submit" disabled={saving || (form.deliveryMode === 'instant' && !form.poolId)}>
-              {saving ? 'Saving…' : 'Create product'}
-            </Button>
-          </form>
-        </Card>
+                  >
+                    <div>
+                      <strong>{summary.name}</strong>
+                    </div>
+                    <div style={{ color: 'var(--ns-muted)' }}>Type · {summary.type}</div>
+                    <div style={{ color: 'var(--ns-muted)' }}>Delivery · {summary.delivery}</div>
+                    <div style={{ color: 'var(--ns-muted)' }}>Price · {summary.price}</div>
+                    <div style={{ color: 'var(--ns-muted)' }}>Store · {summary.visibility}</div>
+                  </div>
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
+                    <input
+                      type="checkbox"
+                      checked={form.featured}
+                      onChange={(e) => setForm({ ...form, featured: e.target.checked })}
+                    />
+                    Featured on homepage
+                  </label>
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
+                    <input
+                      type="checkbox"
+                      checked={form.visible}
+                      onChange={(e) => setForm({ ...form, visible: e.target.checked })}
+                    />
+                    Visible in storefront
+                  </label>
+                </>
+              ) : null}
+
+              {error ? <Alert tone="danger">{error}</Alert> : null}
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginTop: 4 }}>
+                <Button type="button" variant="secondary" disabled={step === 0} onClick={back}>
+                  Back
+                </Button>
+                {step < STEPS.length - 1 ? (
+                  <Button type="button" onClick={next}>
+                    Continue
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    disabled={
+                      saving ||
+                      (form.deliveryMode === 'instant' && (!instantAvailable || !form.poolId))
+                    }
+                  >
+                    {saving ? 'Publishing…' : 'Create product'}
+                  </Button>
+                )}
+              </div>
+            </form>
+          </Card>
+        </div>
       )}
     </SellerShell>
   );

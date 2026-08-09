@@ -6,14 +6,26 @@ export function ProductCard({
   product,
   href,
   currency,
+  showType = true,
+  cardStyle = 'elevated',
 }: {
   product: PublicProduct;
   href: string;
   currency?: string;
+  showType?: boolean;
+  cardStyle?: string;
 }) {
+  const cardVariant = cardStyle === 'minimal' ? 'soft' : 'interactive';
+  const cardStyleOverride =
+    cardStyle === 'bordered'
+      ? { overflow: 'hidden' as const, height: '100%', boxShadow: 'none', border: '1px solid var(--ns-border)' }
+      : cardStyle === 'minimal'
+        ? { overflow: 'hidden' as const, height: '100%', boxShadow: 'none', background: 'transparent' }
+        : { overflow: 'hidden' as const, height: '100%' };
+
   return (
     <Link href={href} style={{ display: 'block' }}>
-      <Card variant="interactive" padding={0} style={{ overflow: 'hidden', height: '100%' }}>
+      <Card variant={cardVariant} padding={0} style={cardStyleOverride}>
         <div
           style={{
             height: 140,
@@ -52,7 +64,7 @@ export function ProductCard({
         <div style={{ padding: 14, display: 'grid', gap: 6 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'start' }}>
             <h3 style={{ margin: 0, fontSize: 14, letterSpacing: '-0.02em', lineHeight: 1.3 }}>{product.name}</h3>
-            <Badge>{product.type}</Badge>
+            {showType ? <Badge>{product.type}</Badge> : null}
           </div>
           <p
             style={{

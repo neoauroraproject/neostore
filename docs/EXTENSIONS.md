@@ -1,8 +1,17 @@
 # NeoStore — Extension SDK & Plugin Architecture
 
-**Document:** EXTENSIONS v1.0  
-**Status:** Binding architecture (design from day one; full Plugin Manager ships in Platform v2 / Phase 2)  
-**Parent:** [`../SPEC.md`](../SPEC.md)
+**Document:** EXTENSIONS v1.1  
+**Status:** Binding — Phase 5 SDK + Registry Manager shipped  
+**Parent:** [`../SPEC.md`](../SPEC.md)  
+**Developer guide:** [`EXTENSION-DEVELOPERS.md`](./EXTENSION-DEVELOPERS.md)
+
+### Phase 5 (current)
+
+- Expanded extension types (CRM, ERP, hosting, telegram, discord, …)
+- Permission-gated Official APIs (users, products, orders, payments, wallet, notifications, storage, settings, logging, events, webhooks)
+- Extension Manager tabs: Installed / Available / Updates / Disabled / Official / Community
+- Controlled install via registry/tarball (checksum + optional HMAC signature) — raw git clone/execute disabled
+- Core events include PaymentCreated, OrderDelivered, TicketCreated, SettlementCreated
 
 ---
 

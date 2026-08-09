@@ -45,7 +45,9 @@ export class PlatformService {
 
   async requireSuper(userId: string) {
     const u = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!u || u.role !== 'super_admin') throw new ForbiddenException('Super admin only');
+    if (!u || u.role !== 'super_admin' || u.status !== 'active') {
+      throw new ForbiddenException('Super admin only');
+    }
     return u;
   }
 

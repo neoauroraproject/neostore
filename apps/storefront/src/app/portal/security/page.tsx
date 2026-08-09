@@ -23,11 +23,11 @@ function Body() {
         type="password"
         value={newPassword}
         onChange={(e) => setNewPassword(e.target.value)}
-        placeholder="New password (6+)"
-        minLength={6}
+        placeholder="New password (8+)"
+        minLength={8}
       />
       <Button
-        disabled={saving || newPassword.length < 6}
+        disabled={saving || newPassword.length < 8}
         onClick={async () => {
           setSaving(true);
           setOk('');

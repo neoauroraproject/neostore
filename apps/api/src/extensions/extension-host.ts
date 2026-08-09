@@ -10,10 +10,10 @@ import type {
   ExtensionMenuContribution,
   ExtensionType,
   PaymentGatewayExtension,
-  Permission,
   ProductTypeExtension,
   ThemeExtension,
 } from './types';
+import type { Permission } from '@neostore/sdk';
 import { registerOfficialExtensions, OFFICIAL_EXTENSION_PAIRS } from './official/register';
 
 interface Registered {
@@ -153,11 +153,35 @@ export class ExtensionHost implements OnModuleInit {
   }
 
   context(workspaceId?: string, extensionId?: string) {
-    const api = this.api;
-    const manifest = extensionId ? this.registry.get(extensionId)?.manifest : undefined;
-    const perms = new Set(manifest?.permissions || []);
+    const manifest =
+      extensionId
+        ? this.registry.get(extensionId)?.manifest
+        : ({
+            id: 'neostore.anonymous',
+            name: 'anonymous',
+            description: '',
+            author: 'NeoStore',
+            version: '0.0.0',
+            type: 'integration' as const,
+            compatibility: { minCore: '0.5.0' },
+            permissions: [],
+          } as import('@neostore/sdk').ExtensionManifest);
+    const resolvedManifest =
+      manifest ||
+      ({
+        id: 'neostore.anonymous',
+        name: 'anonymous',
+        description: '',
+        author: 'NeoStore',
+        version: '0.0.0',
+        type: 'integration',
+        compatibility: { minCore: '0.5.0' },
+        permissions: [],
+      } as import('@neostore/sdk').ExtensionManifest);
+    const perms = new Set(resolvedManifest.permissions || []);
     const settings =
       workspaceId && extensionId ? this.getWorkspaceSettings(workspaceId, extensionId) : {};
+    const api = this.api.forExtension(resolvedManifest);
     return {
       workspaceId,
       api,
@@ -165,10 +189,7 @@ export class ExtensionHost implements OnModuleInit {
       log: (level: 'info' | 'warn' | 'error', msg: string, meta?: Record<string, unknown>) => {
         this.log.log(`[${level}] ${extensionId || 'ext'}: ${msg} ${meta ? JSON.stringify(meta) : ''}`);
       },
-      hasPermission: (p: Permission) => {
-        if (!manifest) return false;
-        return perms.has(p);
-      },
+      hasPermission: (p: Permission) => perms.has(p),
     };
   }
 
@@ -194,6 +215,8 @@ export class ExtensionHost implements OnModuleInit {
           manifest: m as object,
           sourceRepo: m.repository || 'local://official',
           permissions: m.permissions,
+          channel: 'official',
+          integrityOk: true,
         },
         update: {
           name: m.name,
@@ -201,6 +224,7 @@ export class ExtensionHost implements OnModuleInit {
           manifest: m as object,
           permissions: m.permissions,
           status: 'enabled',
+          channel: 'official',
         },
       });
     }

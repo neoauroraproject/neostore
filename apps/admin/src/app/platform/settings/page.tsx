@@ -2,7 +2,6 @@
 
 import type { FormEvent } from 'react';
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { Button, Card, Input, PageHeader, Skeleton } from '@neostore/ui';
 import { api } from '../../../lib/api';
 import { loadSession } from '../../../lib/session';
@@ -114,18 +113,11 @@ export default function PlatformSettingsPage() {
   }
 
   return (
-    <main className="ns-container" style={{ paddingTop: 40, paddingBottom: 48, maxWidth: 720 }}>
+    <div style={{ maxWidth: 720 }}>
       <PageHeader
-        eyebrow="Super Admin"
+        eyebrow="System"
         title="Platform settings"
         description="SMTP, Google OAuth, and crypto rails defaults."
-        actions={
-          <Link href="/platform">
-            <Button size="sm" variant="secondary">
-              Back
-            </Button>
-          </Link>
-        }
       />
       {loading ? <Skeleton height={200} radius={16} /> : null}
       {!loading ? (
@@ -221,6 +213,6 @@ export default function PlatformSettingsPage() {
           </Button>
         </form>
       ) : null}
-    </main>
+    </div>
   );
 }

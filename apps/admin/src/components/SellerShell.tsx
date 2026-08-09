@@ -2,20 +2,86 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { Button, Icon, type IconName } from '@neostore/ui';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AppShell,
+  Button,
+  Dialog,
+  Icon,
+  NavSection,
+  type NavGroup,
+  type IconName,
+} from '@neostore/ui';
 import { RoleSwitcher } from './AdminChrome';
 import {
   type ActiveContext,
   type AuthSession,
   clearSession,
-  loadContext,
   loadSession,
   saveContext,
 } from '../lib/session';
 import { requireWorkspace } from '../lib/api';
 
-type NavItem = { href: string; label: string; icon: IconName };
+function sellerGroups(base: string): NavGroup[] {
+  return [
+    {
+      id: 'overview',
+      label: 'Overview',
+      items: [{ href: base, label: 'Home', icon: 'home' }],
+    },
+    {
+      id: 'sell',
+      label: 'Sell',
+      items: [
+        { href: `${base}/orders`, label: 'Orders', icon: 'orders' },
+        { href: `${base}/products`, label: 'Products', icon: 'bag' },
+        { href: `${base}/customers`, label: 'Customers', icon: 'users' },
+      ],
+    },
+    {
+      id: 'catalog',
+      label: 'Catalog',
+      items: [
+        { href: `${base}/categories`, label: 'Categories', icon: 'grid' },
+        { href: `${base}/inventory`, label: 'Inventory', icon: 'box' },
+      ],
+    },
+    {
+      id: 'money',
+      label: 'Money',
+      items: [{ href: `${base}/wallet`, label: 'Wallet', icon: 'wallet' }],
+    },
+    {
+      id: 'store',
+      label: 'Store',
+      items: [{ href: `${base}/theme`, label: 'Theme', icon: 'palette' }],
+    },
+    {
+      id: 'support',
+      label: 'Support',
+      items: [{ href: `${base}/tickets`, label: 'Tickets', icon: 'inbox' }],
+    },
+    {
+      id: 'insights',
+      label: 'Insights',
+      items: [{ href: `${base}/analytics`, label: 'Analytics', icon: 'chart' }],
+    },
+    {
+      id: 'setup',
+      label: 'Setup',
+      items: [
+        { href: `${base}/settings`, label: 'Settings', icon: 'settings' },
+        { href: `${base}/extensions`, label: 'Payments & add-ons', icon: 'layers' },
+      ],
+    },
+  ];
+}
+
+const mobilePrimary = (base: string): { href: string; label: string; icon: IconName }[] => [
+  { href: base, label: 'Home', icon: 'home' },
+  { href: `${base}/orders`, label: 'Orders', icon: 'orders' },
+  { href: `${base}/products`, label: 'Products', icon: 'bag' },
+];
 
 export function SellerShell({
   workspaceId,
@@ -29,6 +95,7 @@ export function SellerShell({
   const [session, setSession] = useState<AuthSession | null>(null);
   const [context, setContext] = useState<ActiveContext>({ kind: 'seller', workspaceId });
   const [ready, setReady] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
     const s = loadSession();
@@ -49,21 +116,8 @@ export function SellerShell({
   }, [workspaceId, router]);
 
   const base = `/w/${workspaceId}`;
-  const nav: NavItem[] = [
-    { href: base, label: 'Dashboard', icon: 'home' },
-    { href: `${base}/products`, label: 'Products', icon: 'bag' },
-    { href: `${base}/categories`, label: 'Categories', icon: 'grid' },
-    { href: `${base}/inventory`, label: 'Inventory', icon: 'download' },
-    { href: `${base}/extensions`, label: 'Extensions', icon: 'spark' },
-    { href: `${base}/orders`, label: 'Orders', icon: 'check' },
-    { href: `${base}/appearance`, label: 'Appearance', icon: 'spark' },
-    { href: `${base}/homepage`, label: 'Homepage', icon: 'spark' },
-    { href: `${base}/tickets`, label: 'Tickets', icon: 'user' },
-    { href: `${base}/customers`, label: 'Customers', icon: 'user' },
-    { href: `${base}/analytics`, label: 'Analytics', icon: 'spark' },
-    { href: `${base}/wallet`, label: 'Wallet', icon: 'wallet' },
-    { href: `${base}/settings`, label: 'Settings', icon: 'shield' },
-  ];
+  const groups = useMemo(() => sellerGroups(base), [base]);
+  const mobile = useMemo(() => mobilePrimary(base), [base]);
 
   function logout() {
     clearSession();
@@ -99,152 +153,197 @@ export function SellerShell({
       ? context.workspaceName || context.workspaceSlug || 'Workspace'
       : 'Workspace';
 
-  return (
-    <div style={{ minHeight: '100dvh', display: 'grid', gridTemplateColumns: '1fr' }} className="ns-seller-layout">
-      <aside
-        className="ns-seller-aside"
-        style={{
-          display: 'none',
-          flexDirection: 'column',
-          gap: 4,
-          padding: 16,
-          borderRight: '1px solid var(--ns-border)',
-          background: 'var(--ns-surface-elevated)',
-          position: 'sticky',
-          top: 0,
-          height: '100dvh',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px 20px' }}>
-          <span
+  const sidebar = (
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px 20px' }}>
+        <span
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 10,
+            background: 'var(--ns-ink)',
+            color: '#fff',
+            display: 'grid',
+            placeItems: 'center',
+          }}
+        >
+          <Icon name="store" size={16} />
+        </span>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontFamily: 'var(--ns-font-display)', fontWeight: 700, letterSpacing: '-0.03em' }}>
+            Seller
+          </div>
+          <div
             style={{
-              width: 32,
-              height: 32,
-              borderRadius: 10,
-              background: 'var(--ns-ink)',
-              color: '#fff',
-              display: 'grid',
-              placeItems: 'center',
+              fontSize: 12,
+              color: 'var(--ns-muted)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
             }}
           >
-            <Icon name="spark" size={16} />
-          </span>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontFamily: 'var(--ns-font-display)', fontWeight: 700, letterSpacing: '-0.03em' }}>
-              Seller
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--ns-muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {workspaceName}
-            </div>
+            {workspaceName}
           </div>
         </div>
-        {nav.map((item) => {
-          const active = pathname === item.href || (item.href !== base && pathname.startsWith(item.href));
+      </div>
+      {groups.map((g) => (
+        <NavSection
+          key={g.id}
+          group={g}
+          pathname={pathname}
+          tone="light"
+          linkAs={({ href, children, style }) => (
+            <Link href={href} style={style}>
+              {children}
+            </Link>
+          )}
+        />
+      ))}
+    </>
+  );
+
+  const topbar = (
+    <header
+      style={{
+        height: 64,
+        borderBottom: '1px solid var(--ns-border)',
+        display: 'flex',
+        alignItems: 'center',
+        background: 'rgba(255,255,255,0.92)',
+        backdropFilter: 'blur(12px)',
+        position: 'sticky',
+        top: 0,
+        zIndex: 20,
+        padding: '0 16px',
+      }}
+    >
+      <div
+        style={{
+          width: 'min(100%, var(--ns-admin-max))',
+          marginInline: 'auto',
+          display: 'flex',
+          justifyContent: 'space-between',
+          gap: 12,
+          alignItems: 'center',
+        }}
+      >
+        <strong style={{ fontFamily: 'var(--ns-font-display)', letterSpacing: '-0.03em' }}>{workspaceName}</strong>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <RoleSwitcher session={session} context={context} onChange={onContext} />
+          <Button variant="secondary" size="sm" onClick={logout}>
+            Sign out
+          </Button>
+        </div>
+      </div>
+    </header>
+  );
+
+  return (
+    <>
+      <AppShell sidebar={sidebar} topbar={topbar} tone="light">
+        <div style={{ paddingBottom: 72 }}>{children}</div>
+      </AppShell>
+
+      <nav
+        className="ns-seller-mobile-nav"
+        style={{
+          position: 'fixed',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: 30,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(4, 1fr)',
+          height: 'calc(64px + env(safe-area-inset-bottom))',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          background: 'rgba(255,255,255,0.94)',
+          backdropFilter: 'blur(14px)',
+          borderTop: '1px solid var(--ns-border)',
+        }}
+      >
+        {mobile.map((item) => {
+          const active =
+            item.href === base ? pathname === base : pathname === item.href || pathname.startsWith(item.href + '/');
           return (
             <Link
               key={item.href}
               href={item.href}
               style={{
                 display: 'flex',
+                flexDirection: 'column',
                 alignItems: 'center',
-                gap: 10,
-                padding: '10px 12px',
-                borderRadius: 12,
+                justifyContent: 'center',
+                gap: 4,
+                fontSize: 11,
                 fontWeight: 600,
-                fontSize: 14,
-                color: active ? 'var(--ns-ink)' : 'var(--ns-muted)',
-                background: active ? 'var(--ns-surface-sunken)' : 'transparent',
+                color: active ? 'var(--ns-accent-ink)' : 'var(--ns-faint)',
               }}
             >
-              <Icon name={item.icon} size={18} />
+              <Icon name={item.icon} size={20} />
               {item.label}
             </Link>
           );
         })}
-      </aside>
-
-      <div style={{ minWidth: 0 }}>
-        <header
+        <button
+          type="button"
+          onClick={() => setMoreOpen(true)}
           style={{
-            height: 64,
-            borderBottom: '1px solid var(--ns-border)',
             display: 'flex',
+            flexDirection: 'column',
             alignItems: 'center',
-            background: 'rgba(255,255,255,0.9)',
-            backdropFilter: 'blur(12px)',
-            position: 'sticky',
-            top: 0,
-            zIndex: 20,
+            justifyContent: 'center',
+            gap: 4,
+            fontSize: 11,
+            fontWeight: 600,
+            color: 'var(--ns-faint)',
+            background: 'transparent',
+            border: 'none',
+            cursor: 'pointer',
           }}
         >
-          <div
-            className="ns-container"
-            style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}
-          >
-            <strong style={{ fontFamily: 'var(--ns-font-display)', letterSpacing: '-0.03em' }}>{workspaceName}</strong>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <RoleSwitcher session={session} context={context} onChange={onContext} />
-              <Button variant="secondary" size="sm" onClick={logout}>
-                Sign out
-              </Button>
-            </div>
-          </div>
-        </header>
+          <Icon name="more" size={20} />
+          More
+        </button>
+      </nav>
 
-        <div className="ns-container" style={{ paddingTop: 24, paddingBottom: 88 }}>
-          {children}
-        </div>
-
-        <nav
-          className="ns-seller-mobile-nav"
-          style={{
-            position: 'fixed',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            zIndex: 30,
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
-            height: 'calc(64px + env(safe-area-inset-bottom))',
-            paddingBottom: 'env(safe-area-inset-bottom)',
-            background: 'rgba(255,255,255,0.92)',
-            backdropFilter: 'blur(14px)',
-            borderTop: '1px solid var(--ns-border)',
-          }}
-        >
-          {nav.slice(0, 4).map((item) => {
-            const active = pathname === item.href || (item.href !== base && pathname.startsWith(item.href));
-            return (
+      <Dialog open={moreOpen} onClose={() => setMoreOpen(false)} title="Seller menu" description={workspaceName}>
+        <div style={{ display: 'grid', gap: 6, maxHeight: '60dvh', overflow: 'auto' }}>
+          {groups.flatMap((g) =>
+            g.items.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
+                onClick={() => setMoreOpen(false)}
                 style={{
                   display: 'flex',
-                  flexDirection: 'column',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 4,
-                  fontSize: 11,
+                  gap: 10,
+                  padding: '12px 10px',
+                  borderRadius: 10,
+                  background: 'var(--ns-surface-sunken)',
                   fontWeight: 600,
-                  color: active ? 'var(--ns-ink)' : 'var(--ns-faint)',
+                  fontSize: 14,
                 }}
               >
-                <Icon name={item.icon} size={20} />
+                {item.icon ? <Icon name={item.icon} size={18} /> : null}
                 {item.label}
               </Link>
-            );
-          })}
-        </nav>
-      </div>
+            )),
+          )}
+        </div>
+      </Dialog>
 
       <style>{`
         @media (min-width: 960px) {
-          .ns-seller-layout { grid-template-columns: 240px 1fr !important; }
-          .ns-seller-aside { display: flex !important; }
           .ns-seller-mobile-nav { display: none !important; }
         }
+        @media (max-width: 959px) {
+          .ns-app-shell > main {
+            padding-bottom: 24px !important;
+          }
+        }
       `}</style>
-    </div>
+    </>
   );
 }
 

@@ -60,9 +60,37 @@ export default function CustomerDetailPage() {
           </Card>
           <Card>
             <strong>Services</strong>
-            <pre style={{ margin: '8px 0 0', fontSize: 12, overflow: 'auto' }}>
-              {JSON.stringify(data?.services || [], null, 2)}
-            </pre>
+            <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+              {(data?.services || []).map((s: any) => (
+                <div
+                  key={s.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                    padding: '10px 12px',
+                    borderRadius: 12,
+                    background: 'var(--ns-surface-sunken)',
+                    fontSize: 14,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{s.label || s.name || s.id}</div>
+                    <div style={{ fontSize: 12, color: 'var(--ns-muted)', marginTop: 4 }}>
+                      {s.expiresAt ? `Expires ${new Date(s.expiresAt).toLocaleDateString()}` : 'No expiry'}
+                      {s.quotaTotal != null
+                        ? ` · Quota ${s.quotaUsed ?? 0} / ${s.quotaTotal}`
+                        : ''}
+                    </div>
+                  </div>
+                  <Badge tone={s.status === 'active' ? 'success' : 'warning'}>{s.status || (s.enable ? 'active' : 'disabled')}</Badge>
+                </div>
+              ))}
+              {(data?.services || []).length === 0 ? (
+                <p style={{ color: 'var(--ns-muted)', margin: 0 }}>No services</p>
+              ) : null}
+            </div>
           </Card>
         </div>
       ) : null}

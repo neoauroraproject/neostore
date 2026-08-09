@@ -14,7 +14,7 @@ import {
 const NAV = [
   { href: '/portal', label: 'Dashboard' },
   { href: '/portal/transactions', label: 'Transactions' },
-  { href: '/portal/financial', label: 'Financial' },
+  { href: '/portal/financial', label: 'Wallet' },
   { href: '/portal/profile', label: 'Profile' },
   { href: '/portal/disputes', label: 'Disputes' },
   { href: '/portal/security', label: 'Security' },
@@ -94,20 +94,35 @@ export function PortalShell({
         <PageHeader
           eyebrow="Account"
           title="Customer portal"
-          description="Log in with email or paste your customer access token."
+          description="Log in with your email to manage orders and wallet."
         />
         <Card padding={24} style={{ display: 'grid', gap: 12 }}>
           <Link href="/login">
             <Button>Log in with email</Button>
           </Link>
-          <Input
-            value={customerToken}
-            onChange={(e) => setCustomerToken(e.target.value)}
-            placeholder="Customer token (NS-…)"
-          />
-          <Button variant="secondary" disabled={busy} onClick={loginWithToken}>
-            Continue with token
-          </Button>
+          <details style={{ marginTop: 8 }}>
+            <summary
+              style={{
+                cursor: 'pointer',
+                fontSize: 13,
+                color: 'var(--ns-muted)',
+                fontWeight: 600,
+                listStyle: 'none',
+              }}
+            >
+              Other ways to sign in
+            </summary>
+            <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
+              <Input
+                value={customerToken}
+                onChange={(e) => setCustomerToken(e.target.value)}
+                placeholder="Customer token (NS-…)"
+              />
+              <Button variant="secondary" disabled={busy} onClick={loginWithToken}>
+                Continue with token
+              </Button>
+            </div>
+          </details>
           {error ? <p style={{ color: 'var(--ns-danger)', margin: 0 }}>{error}</p> : null}
         </Card>
       </main>

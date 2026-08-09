@@ -141,17 +141,20 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
   {
     manifest: m({
       id: 'neostore.theme.marketplace',
-      name: 'Marketplace Theme',
-      description: 'BSV-inspired marketplace storefront theme v1',
-      version: '0.4.0',
+      name: 'Marketplace',
+      description: 'Premium Ink + Emerald marketplace theme with schema-driven editor',
+      version: '1.0.0',
       type: 'theme',
       permissions: ['settings'],
       contributes: {
         theme: {
-          sections: ['hero', 'slider', 'category_chips', 'promoted_grid', 'trust_strip', 'footer'],
-          layouts: ['home', 'product', 'portal'],
+          sections: ['header', 'hero', 'categories', 'products', 'product_detail', 'footer'],
+          layouts: ['home', 'product', 'category', 'search'],
+          tokens: {
+            primary: '#0b0f14',
+            accent: '#10b981',
+          },
         },
-        settings: [{ key: 'variant', type: 'string', label: 'Variant (light|crypto-dark)' }],
       },
     }),
     ext: marketplaceTheme,

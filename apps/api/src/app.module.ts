@@ -15,10 +15,16 @@ import { PlatformModule } from './platform/platform.module';
 import { MailerModule } from './mailer/mailer.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { GoogleOAuthModule } from './oauth/google-oauth.module';
+import { SellersAdminModule } from './sellers/sellers-admin.module';
+import { ThemeModule } from './theme/theme.module';
+import { HealthModule } from './health/health.module';
+import { ObservabilityModule } from './observability/observability.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ObservabilityModule,
     PrismaModule,
     ExtensionsModule,
     AuthModule,
@@ -34,6 +40,10 @@ import { GoogleOAuthModule } from './oauth/google-oauth.module';
     MailerModule,
     TicketsModule,
     GoogleOAuthModule,
+    SellersAdminModule,
+    ThemeModule,
+    HealthModule,
+    NotificationsModule,
   ],
 })
 export class AppModule {}

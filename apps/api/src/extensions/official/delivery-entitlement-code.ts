@@ -5,11 +5,12 @@ export const entitlementCodeDelivery: DeliveryProviderExtension = {
   type: 'delivery_provider',
   id: 'neostore.delivery.entitlement_code',
   async fulfillNew(ctx, input) {
-    // Core OrderService should pass pre-reserved code via providerConfig.reservedCode
-    // when using inventory pools — extensions must not touch DB.
-    const code =
-      String(input.providerConfig.reservedCode || '') ||
-      `CODE-${randomUUID().slice(0, 8).toUpperCase()}`;
+    // Core must pass a pre-reserved inventory code. Never invent success codes.
+    const code = String(input.providerConfig.reservedCode || '').trim();
+    if (!code) {
+      ctx.log('error', 'entitlement_code.missing_reserved', { orderId: input.orderId });
+      throw new Error('No reserved inventory code — inventory empty or reservation failed');
+    }
     ctx.log('info', 'entitlement_code.issued', { orderId: input.orderId });
     return {
       entitlementId: randomUUID(),
@@ -19,7 +20,6 @@ export const entitlementCodeDelivery: DeliveryProviderExtension = {
   async resolveAccessLink(_ctx, link) {
     const code = link.trim();
     if (!code) return null;
-    // Resolution of access keys is done by Core via Official inventory/entitlement APIs later.
     return { entitlementId: code };
   },
 };

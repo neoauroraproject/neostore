@@ -8,6 +8,7 @@
     "start": "next start -p 4102"
   },
   "dependencies": {
+    "@neostore/theme": "file:../../packages/theme",
     "@neostore/ui": "file:../../packages/ui",
     "next": "^15.1.0",
     "react": "^19.0.0",

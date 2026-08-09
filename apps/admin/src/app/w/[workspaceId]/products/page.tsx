@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Badge, Button, Card, EmptyState, PageHeader, Skeleton } from '@neostore/ui';
+import { Badge, Button, Card, PageHeader, StatusBadge } from '@neostore/ui';
 import { SellerShell, useSellerSession } from '../../../../components/SellerShell';
+import { PageState } from '../../../../components/PageState';
 import { api, workspacePath } from '../../../../lib/api';
 
 export default function ProductsPage() {
@@ -18,6 +19,7 @@ export default function ProductsPage() {
   async function load() {
     if (!session?.token) return;
     setLoading(true);
+    setError('');
     try {
       const data = await api<any[]>(workspacePath(workspaceId, '/products'), { token: session.token });
       setItems(Array.isArray(data) ? data : []);
@@ -50,7 +52,7 @@ export default function ProductsPage() {
         title="Products"
         description="Create and manage sellable items."
         actions={
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Link href={`/w/${workspaceId}/inventory`}>
               <Button size="sm" variant="secondary">
                 Inventory
@@ -67,69 +69,71 @@ export default function ProductsPage() {
           </div>
         }
       />
-      {loading ? <Skeleton height={160} radius={16} /> : null}
-      {!loading && items.length === 0 ? (
-        <EmptyState
-          icon="bag"
-          title="No products"
-          description="Add your first product to start selling."
-          action={
-            <Link href={`/w/${workspaceId}/products/new`}>
-              <Button>Create product</Button>
-            </Link>
-          }
-        />
-      ) : null}
-      <div style={{ display: 'grid', gap: 10 }}>
-        {items.map((p) => (
-          <Card key={p.id} padding={16}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', gap: 12, alignItems: 'center', minWidth: 0 }}>
-                <div
-                  style={{
-                    width: 52,
-                    height: 52,
-                    borderRadius: 12,
-                    flexShrink: 0,
-                    background: 'var(--ns-surface-sunken)',
-                    backgroundImage: p.imageUrl ? `url(${p.imageUrl})` : undefined,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center',
-                  }}
-                />
-                <div>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <strong>{p.name}</strong>
-                    <Badge>{p.type}</Badge>
-                    <Badge tone={p.deliveryMode === 'instant' ? 'success' : 'warning'}>
-                      {p.deliveryMode || 'manual'}
-                    </Badge>
-                    {p.featured ? <Badge tone="accent">Featured</Badge> : null}
-                    {!p.visible ? <Badge tone="warning">Hidden</Badge> : null}
+      <PageState
+        loading={loading}
+        error={error}
+        empty={!items.length}
+        emptyIcon="bag"
+        emptyTitle="No products"
+        emptyDescription="Add your first product to start selling."
+        emptyAction={
+          <Link href={`/w/${workspaceId}/products/new`}>
+            <Button>Create product</Button>
+          </Link>
+        }
+        onRetry={load}
+      >
+        <div style={{ display: 'grid', gap: 10 }}>
+          {items.map((p) => (
+            <Card key={p.id} padding={16}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'center', minWidth: 0 }}>
+                  <div
+                    style={{
+                      width: 52,
+                      height: 52,
+                      borderRadius: 12,
+                      flexShrink: 0,
+                      background: 'var(--ns-surface-sunken)',
+                      backgroundImage: p.imageUrl ? `url(${p.imageUrl})` : undefined,
+                      backgroundSize: 'cover',
+                      backgroundPosition: 'center',
+                    }}
+                  />
+                  <div>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <strong>{p.name}</strong>
+                      <Badge>{p.type}</Badge>
+                      <Badge tone={p.deliveryMode === 'instant' ? 'success' : 'warning'}>
+                        {p.deliveryMode || 'manual'}
+                      </Badge>
+                      <StatusBadge status={String(p.status || 'active')} />
+                      {p.featured ? <Badge tone="accent">Featured</Badge> : null}
+                      {!p.visible ? <Badge tone="warning">Hidden</Badge> : null}
+                    </div>
+                    <p style={{ margin: '6px 0 0', color: 'var(--ns-muted)', fontSize: 13 }}>
+                      ${Number(p.priceUsd || 0).toFixed(2)}
+                      {p.priceToman ? ` · ${p.priceToman} IRT` : ''}
+                      {p.category?.name ? ` · ${p.category.name}` : ''}
+                      {p.deliveryMode === 'instant' && !p.stockUnlimited ? ` · stock ${p.stockCount}` : ''}
+                    </p>
                   </div>
-                  <p style={{ margin: '6px 0 0', color: 'var(--ns-muted)', fontSize: 13 }}>
-                    ${Number(p.priceUsd || 0).toFixed(2)}
-                    {p.priceToman ? ` · ${p.priceToman} IRT` : ''}
-                    {p.category?.name ? ` · ${p.category.name}` : ''}
-                    {p.deliveryMode === 'instant' && !p.stockUnlimited ? ` · stock ${p.stockCount}` : ''}
-                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <Link href={`/w/${workspaceId}/products/${p.id}`}>
+                    <Button size="sm" variant="secondary">
+                      Edit
+                    </Button>
+                  </Link>
+                  <Button size="sm" variant="danger" onClick={() => remove(p.id)}>
+                    Delete
+                  </Button>
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <Link href={`/w/${workspaceId}/products/${p.id}`}>
-                  <Button size="sm" variant="secondary">
-                    Edit
-                  </Button>
-                </Link>
-                <Button size="sm" variant="danger" onClick={() => remove(p.id)}>
-                  Delete
-                </Button>
-              </div>
-            </div>
-          </Card>
-        ))}
-      </div>
-      {error ? <p style={{ color: 'var(--ns-danger)' }}>{error}</p> : null}
+            </Card>
+          ))}
+        </div>
+      </PageState>
     </SellerShell>
   );
 }

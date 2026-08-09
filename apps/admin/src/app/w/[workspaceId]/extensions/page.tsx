@@ -45,9 +45,9 @@ export default function WorkspaceExtensionsPage() {
   return (
     <SellerShell workspaceId={workspaceId}>
       <PageHeader
-        eyebrow="Plugins"
-        title="Extensions"
-        description="Activate payment gateways and themes for this workspace. Settings survive deactivate."
+        eyebrow="Setup"
+        title="Payments & add-ons"
+        description="Turn on checkout methods for this store. Open a method to configure it."
       />
       {loading ? <Skeleton height={120} radius={16} /> : null}
       <div style={{ display: 'grid', gap: 10 }}>

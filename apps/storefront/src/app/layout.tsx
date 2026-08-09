@@ -1,9 +1,21 @@
 import type { Metadata } from 'next';
 import '@neostore/ui/styles.css';
+import { TelegramReady } from '@/components/TelegramReady';
 
 export const metadata: Metadata = {
-  title: 'NeoStore',
-  description: 'Self-hosted marketplace',
+  title: {
+    default: 'NeoStore',
+    template: '%s · NeoStore',
+  },
+  description: 'Shop digital products from an independent NeoStore marketplace.',
+  applicationName: 'NeoStore',
+  robots: { index: true, follow: true },
+  openGraph: {
+    type: 'website',
+    siteName: 'NeoStore',
+    title: 'NeoStore',
+    description: 'Shop digital products from an independent NeoStore marketplace.',
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -13,11 +25,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap"
           rel="stylesheet"
         />
       </head>
-      <body>{children}</body>
+      <body>
+        <TelegramReady />
+        {children}
+      </body>
     </html>
   );
 }

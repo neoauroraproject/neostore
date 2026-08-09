@@ -15,6 +15,25 @@ enum Role {
   customer
 }
 
+enum UserStatus {
+  active
+  suspended
+  disabled
+}
+
+enum SellerApplicationStatus {
+  pending
+  approved
+  rejected
+  withdrawn
+}
+
+enum AuthTokenPurpose {
+  email_verify
+  password_reset
+  email_change
+}
+
 enum PlatformOrderStatus {
   PendingPayment
   Paid
@@ -53,50 +72,125 @@ enum ExtensionStatus {
   installed
   enabled
   disabled
+  uninstalled
 }
 
 model User {
-  id           String   @id @default(uuid())
-  email        String?  @unique
-  passwordHash String?
-  name         String?
-  role         Role     @default(customer)
-  telegramId   String?  @unique
-  googleSub    String?  @unique
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                String     @id @default(uuid())
+  email             String?    @unique
+  passwordHash      String?
+  name              String?
+  role              Role       @default(customer)
+  status            UserStatus @default(active)
+  emailVerifiedAt   DateTime?
+  passwordChangedAt DateTime?
+  lastLoginAt       DateTime?
+  failedLoginCount  Int        @default(0)
+  lockedUntil       DateTime?
+  telegramId        String?    @unique
+  googleSub         String?    @unique
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
 
-  memberships WorkspaceMember[]
-  sessions    Session[]
+  memberships         WorkspaceMember[]
+  sessions            Session[]
+  customers           Customer[]
+  authTokens          AuthToken[]
+  sellerApplications  SellerApplication[]
+  auditLogs           AuditLog[]          @relation("AuditActor")
+  reviewedApplications SellerApplication[] @relation("ApplicationReviewer")
 }
 
 model Session {
-  id        String   @id @default(uuid())
+  id               String    @id @default(uuid())
+  userId           String
+  tokenHash        String    @unique
+  refreshTokenHash String?   @unique
+  expiresAt        DateTime
+  refreshExpiresAt DateTime?
+  userAgent        String?
+  ip               String?
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime  @default(now())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AuthToken {
+  id        String           @id @default(uuid())
   userId    String
-  tokenHash String   @unique
+  purpose   AuthTokenPurpose
+  tokenHash String           @unique
   expiresAt DateTime
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  usedAt    DateTime?
+  meta      Json             @default("{}")
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+}
+
+model SellerApplication {
+  id           String                  @id @default(uuid())
+  userId       String
+  storeName    String
+  storeSlug    String?
+  description  String?
+  country      String?
+  website      String?
+  status       SellerApplicationStatus @default(pending)
+  reviewNote   String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  workspaceId  String?                 @unique
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+  user         User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy   User?                   @relation("ApplicationReviewer", fields: [reviewedById], references: [id])
+  workspace    Workspace?              @relation(fields: [workspaceId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([userId])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorUserId String?
+  action      String
+  entityType  String
+  entityId    String?
+  meta        Json     @default("{}")
+  ip          String?
+  createdAt   DateTime @default(now())
+  actor       User?    @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAt])
+  @@index([createdAt])
 }
 
 model Workspace {
-  id        String   @id @default(uuid())
-  name      String
-  slug      String   @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id             String   @id @default(uuid())
+  name           String
+  slug           String   @unique
+  status         String   @default("active")
+  commissionRate Float    @default(0.1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  members     WorkspaceMember[]
-  store       StoreProfile?
-  categories  Category[]
-  blueprints  FulfillmentBlueprint[]
-  products    Product[]
-  customers   Customer[]
-  orders      Order[]
-  entitlements Entitlement[]
-  inventoryPools InventoryPool[]
-  extensions  WorkspaceExtension[]
-  ledgerAccounts LedgerAccount[]
+  members            WorkspaceMember[]
+  store              StoreProfile?
+  categories         Category[]
+  blueprints         FulfillmentBlueprint[]
+  products           Product[]
+  customers          Customer[]
+  orders             Order[]
+  entitlements       Entitlement[]
+  inventoryPools     InventoryPool[]
+  extensions         WorkspaceExtension[]
+  ledgerAccounts     LedgerAccount[]
+  sellerApplication  SellerApplication?
+  settlements        SellerSettlement[]
 }
 
 model WorkspaceMember {
@@ -132,6 +226,8 @@ model StoreProfile {
   branding                 Json     @default("{}")
   themeId                  String?  @default("neostore.theme.marketplace")
   themeConfig              Json     @default("{}")
+  themeDraft               Json     @default("{}")
+  themePublishedAt         DateTime?
   deliverySchedule         Json     @default("{}")
   manualDeliverSlaMinutes  Int      @default(60)
   createdAt                DateTime @default(now())
@@ -206,6 +302,7 @@ model Product {
 model Customer {
   id                 String    @id @default(uuid())
   workspaceId        String
+  userId             String?
   token              String    @unique
   name               String?
   email              String?
@@ -222,6 +319,7 @@ model Customer {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
   workspace          Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user               User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
   sessions           CustomerSession[]
   orders             Order[]
   notifications      CustomerNotification[]
@@ -231,6 +329,7 @@ model Customer {
   @@unique([workspaceId, telegramUserId])
   @@unique([workspaceId, email])
   @@unique([workspaceId, googleSub])
+  @@index([userId])
 }
 
 model CustomerSession {
@@ -291,6 +390,7 @@ model Payment {
   id           String        @id @default(uuid())
   orderId      String        @unique
   method       String
+  gatewayId    String?
   status       PaymentStatus @default(PENDING)
   amount       Float
   currency     String        @default("USD")
@@ -298,12 +398,46 @@ model Payment {
   receiptImage String?
   providerRef  String?
   metadata     Json          @default("{}")
+  expiresAt    DateTime?
   reviewedAt   DateTime?
   reviewedBy   String?
   rejectReason String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   order        Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([providerRef])
+  @@index([status, expiresAt])
+}
+
+model PaymentEvent {
+  id              String    @id @default(uuid())
+  provider        String
+  providerEventId String
+  paymentId       String?
+  orderId         String?
+  payload         Json      @default("{}")
+  result          String?
+  processedAt     DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@unique([provider, providerEventId])
+  @@index([orderId])
+}
+
+model SellerSettlement {
+  id           String   @id @default(uuid())
+  workspaceId  String
+  amount       Float
+  currency     String   @default("USD")
+  note         String?
+  createdById  String?
+  ledgerEntryId String?
+  meta         Json     @default("{}")
+  createdAt    DateTime @default(now())
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
 }
 
 model OrderTimelineEvent {
@@ -374,31 +508,41 @@ model LedgerAccount {
 }
 
 model LedgerEntry {
-  id        String          @id @default(uuid())
-  accountId String
-  type      LedgerEntryType
-  amount    Float
-  currency  String          @default("USD")
-  refType   String?
-  refId     String?
-  meta      Json            @default("{}")
-  createdAt DateTime        @default(now())
-  account   LedgerAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  id              String          @id @default(uuid())
+  accountId       String
+  type            LedgerEntryType
+  amount          Float
+  currency        String          @default("USD")
+  refType         String?
+  refId           String?
+  /** Unique key for idempotent money ops, e.g. accountId:Purchase:order:uuid */
+  idempotencyKey  String?         @unique
+  meta            Json            @default("{}")
+  createdAt       DateTime        @default(now())
+  account         LedgerAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@index([refType, refId])
 }
 
 model InstalledExtension {
-  id           String          @id @default(uuid())
-  extensionId  String          @unique
-  name         String
-  version      String
-  type         String
-  status       ExtensionStatus @default(installed)
-  manifest     Json
-  sourceRepo   String?
-  permissions  Json            @default("[]")
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-  workspaces   WorkspaceExtension[]
+  id             String          @id @default(uuid())
+  extensionId    String          @unique
+  name           String
+  version        String
+  type           String
+  status         ExtensionStatus @default(installed)
+  manifest       Json
+  sourceRepo     String?
+  permissions    Json            @default("[]")
+  checksumSha256 String?
+  signature      String?
+  channel        String          @default("community")
+  packagePath    String?
+  integrityOk    Boolean         @default(false)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  workspaces     WorkspaceExtension[]
 }
 
 model WorkspaceExtension {

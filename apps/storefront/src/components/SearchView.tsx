@@ -1,11 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Button, EmptyState, Input, PageHeader } from '@neostore/ui';
+import { Button, EmptyState, Input, PageHeader, Skeleton } from '@neostore/ui';
 import { ProductCard } from './ProductCard';
 import { ShopChrome } from './ShopChrome';
-import type { PublicCatalog } from '../lib/catalog';
+import { getApiBase, type PublicCatalog, type PublicProduct } from '../lib/catalog';
 
 export function SearchView({
   catalog,
@@ -19,23 +19,66 @@ export function SearchView({
   categoryId?: string;
 }) {
   const [q, setQ] = useState(initialQuery);
+  const [debounced, setDebounced] = useState(initialQuery);
+  const [remote, setRemote] = useState<PublicProduct[] | null>(null);
+  const [loading, setLoading] = useState(false);
   const store = catalog.store;
   const base = isPrimary ? '' : `/${store.slug}`;
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(q), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  useEffect(() => {
+    const query = debounced.trim();
+    if (!query || query.length < 2) {
+      setRemote(null);
+      return;
+    }
+    const workspaceId = (store as { workspaceId?: string }).workspaceId;
+    if (!workspaceId) {
+      setRemote(null);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    fetch(
+      `${getApiBase()}/public/search/products?q=${encodeURIComponent(query)}&workspaceId=${encodeURIComponent(workspaceId)}`,
+    )
+      .then((r) => r.json())
+      .then((rows) => {
+        if (cancelled) return;
+        const ids = new Set((Array.isArray(rows) ? rows : []).map((r: { id: string }) => r.id));
+        setRemote(catalog.products.filter((p) => ids.has(p.id)));
+      })
+      .catch(() => {
+        if (!cancelled) setRemote(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debounced, catalog.products, store]);
+
   const filtered = useMemo(() => {
-    const query = q.trim().toLowerCase();
-    return catalog.products.filter((p) => {
+    const query = debounced.trim().toLowerCase();
+    const pool = remote ?? catalog.products;
+    return pool.filter((p) => {
       if (categoryId && categoryId !== 'all' && p.categoryId !== categoryId && p.category?.id !== categoryId) {
         return false;
       }
       if (!query) return true;
+      if (remote) return true;
       return (
         p.name.toLowerCase().includes(query) ||
         (p.description || '').toLowerCase().includes(query) ||
         (p.type || '').toLowerCase().includes(query)
       );
     });
-  }, [catalog.products, q, categoryId]);
+  }, [catalog.products, remote, debounced, categoryId]);
 
   const categoryName =
     categoryId && categoryId !== 'all'
@@ -48,7 +91,7 @@ export function SearchView({
         <PageHeader
           eyebrow={categoryName ? 'Category' : 'Search'}
           title={categoryName || 'Find products'}
-          description="Filter by name, type, or description."
+          description="Search by name or description."
         />
         <div style={{ display: 'flex', gap: 10, marginBottom: 24, flexWrap: 'wrap' }}>
           <div style={{ flex: '1 1 240px' }}>
@@ -79,26 +122,20 @@ export function SearchView({
             ))}
           </div>
         ) : null}
-        {filtered.length === 0 ? (
-          <EmptyState icon="search" title="No matches" description="Try another keyword or clear filters." />
-        ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-              gap: 16,
-            }}
-          >
-            {filtered.map((p) => (
-              <ProductCard
-                key={p.id}
-                product={p}
-                currency={store.defaultCurrency}
-                href={isPrimary ? `/p/${p.id}` : `/${store.slug}/p/${p.id}`}
-              />
-            ))}
-          </div>
-        )}
+        {loading ? <Skeleton height={80} /> : null}
+        {!loading && filtered.length === 0 ? (
+          <EmptyState title="No matches" description="Try a different search term." />
+        ) : null}
+        <div className="ns-product-grid">
+          {filtered.map((p) => (
+            <ProductCard
+              key={p.id}
+              product={p}
+              href={`${base}/p/${p.id}`}
+              currency={store.defaultCurrency}
+            />
+          ))}
+        </div>
       </div>
     </ShopChrome>
   );

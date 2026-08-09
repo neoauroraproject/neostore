@@ -1,22 +1,11 @@
 import type { ThemeExtension } from '../types';
+import { marketplaceThemeDefinition } from '@neostore/theme';
 
+/** Official Marketplace theme — schema & defaults live in @neostore/theme (data contract). */
 export const marketplaceTheme: ThemeExtension = {
   type: 'theme',
-  id: 'neostore.theme.marketplace',
-  defaultSections: {
-    hero: {
-      headline: '',
-      subhead: '',
-      ctaLabel: 'Browse catalog',
-      ctaHref: '/search',
-    },
-    trustBullets: ['Instant delivery', 'Crypto-friendly checkout', 'Secure entitlements'],
-    showCategoryRow: true,
-    featuredMode: 'featured',
-    showSearch: true,
-    topMenu: [
-      { id: 'all', label: 'All products', href: '/search' },
-      { id: 'cats', label: 'Categories', href: '/c/all' },
-    ],
-  },
+  id: marketplaceThemeDefinition.manifest.id,
+  defaultSections: marketplaceThemeDefinition.defaults,
+  schema: marketplaceThemeDefinition.schema,
+  defaults: marketplaceThemeDefinition.defaults,
 };

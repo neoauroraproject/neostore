@@ -1,0 +1,114 @@
+{
+  "generatedAt": "2026-08-09",
+  "coreMin": "0.5.0",
+  "packages": [
+    {
+      "id": "example.notification.telegram",
+      "name": "Telegram Notifications",
+      "description": "Example community notification provider — delivers workspace alerts via Telegram Bot API settings.",
+      "version": "1.0.0",
+      "type": "telegram",
+      "author": "NeoStore Examples",
+      "channel": "community",
+      "permissions": [
+        "notifications",
+        "settings",
+        "logging"
+      ],
+      "checksumSha256": "6e1d7e06e965b3917b585efaf79bf658cc2f943897df70350fc858bfd7ba4e26",
+      "signature": null,
+      "homepage": "https://neostore.local/docs/EXTENSION-DEVELOPERS.md",
+      "manifest": {
+        "id": "example.notification.telegram",
+        "name": "Telegram Notifications",
+        "description": "Example community notification provider",
+        "author": "NeoStore Examples",
+        "version": "1.0.0",
+        "type": "telegram",
+        "compatibility": {
+          "minCore": "0.5.0"
+        },
+        "permissions": [
+          "notifications",
+          "settings",
+          "logging"
+        ],
+        "dependencies": [],
+        "channel": "community",
+        "contributes": {
+          "settings": [
+            {
+              "key": "botToken",
+              "type": "secret",
+              "label": "Bot token",
+              "required": true
+            },
+            {
+              "key": "chatId",
+              "type": "string",
+              "label": "Default chat id",
+              "required": true
+            }
+          ]
+        }
+      },
+      "files": {
+        "neostore.extension.json": "{\n  \"id\": \"example.notification.telegram\",\n  \"name\": \"Telegram Notifications\",\n  \"description\": \"Example community notification provider\",\n  \"author\": \"NeoStore Examples\",\n  \"version\": \"1.0.0\",\n  \"type\": \"telegram\",\n  \"compatibility\": { \"minCore\": \"0.5.0\" },\n  \"permissions\": [\"notifications\", \"settings\", \"logging\"],\n  \"channel\": \"community\",\n  \"contributes\": {\n    \"settings\": [\n      { \"key\": \"botToken\", \"type\": \"secret\", \"label\": \"Bot token\", \"required\": true },\n      { \"key\": \"chatId\", \"type\": \"string\", \"label\": \"Default chat id\", \"required\": true }\n    ]\n  }\n}\n",
+        "README.md": "# Telegram Notifications (example)\\n\\nMetadata-only community package. Configure botToken + chatId. Runtime uses Official API notifications permission.\\n"
+      }
+    },
+    {
+      "id": "example.integration.hestiacp",
+      "name": "HestiaCP Integration",
+      "description": "Example hosting integration scaffold for Hestia Control Panel.",
+      "version": "0.1.0",
+      "type": "hosting",
+      "author": "NeoStore Examples",
+      "channel": "community",
+      "permissions": [
+        "settings",
+        "orders",
+        "logging",
+        "webhook"
+      ],
+      "checksumSha256": "d014479c3222af1f05b6f63d729786e8f5481f9198a043c0644c8502ad282f34",
+      "manifest": {
+        "id": "example.integration.hestiacp",
+        "name": "HestiaCP Integration",
+        "description": "Example hosting integration",
+        "author": "NeoStore Examples",
+        "version": "0.1.0",
+        "type": "hosting",
+        "compatibility": {
+          "minCore": "0.5.0"
+        },
+        "permissions": [
+          "settings",
+          "orders",
+          "logging",
+          "webhook"
+        ],
+        "channel": "community",
+        "contributes": {
+          "settings": [
+            {
+              "key": "apiUrl",
+              "type": "string",
+              "label": "Hestia API URL",
+              "required": true
+            },
+            {
+              "key": "apiKey",
+              "type": "secret",
+              "label": "API key",
+              "required": true
+            }
+          ]
+        }
+      },
+      "files": {
+        "neostore.extension.json": "{\n  \"id\": \"example.integration.hestiacp\",\n  \"name\": \"HestiaCP Integration\",\n  \"version\": \"0.1.0\",\n  \"type\": \"hosting\",\n  \"author\": \"NeoStore Examples\",\n  \"description\": \"Example hosting integration\",\n  \"compatibility\": { \"minCore\": \"0.5.0\" },\n  \"permissions\": [\"settings\", \"orders\", \"logging\", \"webhook\"],\n  \"channel\": \"community\"\n}\n"
+      }
+    }
+  ]
+}

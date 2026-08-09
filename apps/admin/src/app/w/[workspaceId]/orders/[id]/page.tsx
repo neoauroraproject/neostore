@@ -98,9 +98,37 @@ export default function OrderDetailPage() {
           </Card>
           <Card>
             <strong>Payment</strong>
-            <pre style={{ margin: '8px 0 0', fontSize: 12, overflow: 'auto' }}>
-              {JSON.stringify(order.payment, null, 2)}
-            </pre>
+            {order.payment ? (
+              <div style={{ display: 'grid', gap: 8, marginTop: 10, fontSize: 14 }}>
+                <p style={{ margin: 0 }}>
+                  <span style={{ color: 'var(--ns-muted)' }}>Method · </span>
+                  {order.payment.method || '—'}
+                </p>
+                <p style={{ margin: 0 }}>
+                  <span style={{ color: 'var(--ns-muted)' }}>Status · </span>
+                  {order.payment.status || '—'}
+                </p>
+                <p style={{ margin: 0 }}>
+                  <span style={{ color: 'var(--ns-muted)' }}>Amount · </span>
+                  {order.payment.amount != null
+                    ? `${order.payment.amount} ${order.payment.currency || order.currency || ''}`.trim()
+                    : '—'}
+                </p>
+                <p style={{ margin: 0 }}>
+                  <span style={{ color: 'var(--ns-muted)' }}>Receipt · </span>
+                  {order.payment.receiptText ||
+                    (order.payment.receiptImage ? (
+                      <a href={order.payment.receiptImage} target="_blank" rel="noreferrer">
+                        View image
+                      </a>
+                    ) : (
+                      '—'
+                    ))}
+                </p>
+              </div>
+            ) : (
+              <p style={{ margin: '8px 0 0', color: 'var(--ns-muted)', fontSize: 14 }}>No payment recorded.</p>
+            )}
           </Card>
           <Card>
             <strong>Timeline</strong>

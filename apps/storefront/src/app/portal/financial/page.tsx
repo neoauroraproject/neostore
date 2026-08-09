@@ -29,7 +29,7 @@ function Body() {
         ))}
       </div>
       <Card padding={20}>
-        <strong>Ledger</strong>
+        <strong>Activity</strong>
         {(data.entries || []).map((e: any) => (
           <div
             key={e.id}
@@ -52,7 +52,7 @@ function Body() {
             </strong>
           </div>
         ))}
-        {!data.entries?.length ? <p style={{ color: 'var(--ns-muted)' }}>No ledger entries yet.</p> : null}
+        {!data.entries?.length ? <p style={{ color: 'var(--ns-muted)' }}>No wallet activity yet.</p> : null}
       </Card>
     </div>
   );
@@ -61,7 +61,7 @@ function Body() {
 export default function FinancialPage() {
   return (
     <Suspense>
-      <PortalShell title="Financial" description="Wallet balances and ledger activity.">
+      <PortalShell title="Wallet" description="Balances and recent wallet activity.">
         <Body />
       </PortalShell>
     </Suspense>

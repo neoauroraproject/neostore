@@ -15,6 +15,8 @@ import { ExtensionHost } from './extension-host';
 import { PluginManagerService } from './plugin-manager.service';
 import type { ExtensionType } from './types';
 import { WorkspaceGuardService } from '../catalog/catalog.module';
+import { PlatformService } from '../platform/platform.module';
+import { CORE_VERSION, EXTENSION_TYPES, PERMISSIONS } from '@neostore/sdk';
 
 @Controller('admin/extensions')
 @UseGuards(AuthGuard('jwt'))
@@ -22,47 +24,101 @@ export class ExtensionsController {
   constructor(
     private readonly host: ExtensionHost,
     private readonly plugins: PluginManagerService,
+    private readonly platform: PlatformService,
   ) {}
 
   @Get()
-  async list(@Query('type') type?: ExtensionType) {
+  async list(@Req() req: { user: { id: string } }, @Query('type') type?: ExtensionType) {
+    await this.platform.requireSuper(req.user.id);
     const installed = await this.plugins.listInstalled();
     return {
+      coreVersion: CORE_VERSION,
       runtime: this.host.list(type),
       installed,
       available: this.plugins.listAvailable(),
+      types: EXTENSION_TYPES,
+      permissions: PERMISSIONS,
     };
   }
 
+  @Get('manager')
+  async manager(@Req() req: { user: { id: string } }, @Query('tab') tab?: string) {
+    await this.platform.requireSuper(req.user.id);
+    return this.plugins.manager(tab || 'installed');
+  }
+
+  @Get('registry')
+  async registry(@Req() req: { user: { id: string } }) {
+    await this.platform.requireSuper(req.user.id);
+    return { packages: this.plugins.loadRegistryCatalog(), coreVersion: CORE_VERSION };
+  }
+
+  @Post('install/preview')
+  async preview(@Req() req: { user: { id: string } }, @Body() body: { manifest: unknown }) {
+    await this.platform.requireSuper(req.user.id);
+    return this.plugins.previewInstall(body.manifest);
+  }
+
+  @Post('install/package')
+  async installPackage(
+    @Req() req: { user: { id: string } },
+    @Body()
+    body: {
+      manifest: unknown;
+      files?: Record<string, string>;
+      checksumSha256: string;
+      signature?: string;
+      channel?: 'official' | 'community';
+      source?: string;
+    },
+  ) {
+    await this.platform.requireSuper(req.user.id);
+    return this.plugins.installPackage(body, req.user.id);
+  }
+
+  @Post('install/registry')
+  async installRegistry(
+    @Req() req: { user: { id: string } },
+    @Body() body: { packageId: string; version?: string },
+  ) {
+    await this.platform.requireSuper(req.user.id);
+    return this.plugins.installFromRegistry(body.packageId, body.version, req.user.id);
+  }
+
+  @Post('install/manifest')
+  async installManifest(
+    @Req() req: { user: { id: string } },
+    @Body() body: { manifest: unknown; sourceRepo?: string },
+  ) {
+    await this.platform.requireSuper(req.user.id);
+    return this.plugins.installFromManifest(body, req.user.id);
+  }
+
+  @Post('install/git')
+  async installGit(@Req() req: { user: { id: string } }, @Body() body: { repository: string }) {
+    await this.platform.requireSuper(req.user.id);
+    return this.plugins.installFromGit(body.repository, req.user.id);
+  }
+
   @Post(':id/enable')
-  enable(@Req() req: { user: { id: string } }, @Param('id') id: string) {
+  async enable(@Req() req: { user: { id: string } }, @Param('id') id: string) {
+    await this.platform.requireSuper(req.user.id);
     return this.plugins.setGlobalEnabled(id, true, req.user.id);
   }
 
   @Post(':id/disable')
-  disable(@Req() req: { user: { id: string } }, @Param('id') id: string) {
+  async disable(@Req() req: { user: { id: string } }, @Param('id') id: string) {
+    await this.platform.requireSuper(req.user.id);
     return this.plugins.setGlobalEnabled(id, false, req.user.id);
   }
 
-  @Post('install/git')
-  installGit(@Req() req: { user: { id: string } }, @Body() body: { repository: string }) {
-    return this.plugins.installFromGit(body.repository, req.user.id);
-  }
-
-  @Post('install/manifest')
-  installManifest(
-    @Req() req: { user: { id: string } },
-    @Body() body: { manifest: unknown; sourceRepo?: string },
-  ) {
-    return this.plugins.installFromManifest(body, req.user.id);
-  }
-
   @Delete(':id')
-  uninstall(
+  async uninstall(
     @Req() req: { user: { id: string } },
     @Param('id') id: string,
     @Query('purge') purge?: string,
   ) {
+    await this.platform.requireSuper(req.user.id);
     return this.plugins.uninstall(id, { purgeData: purge === '1' || purge === 'true' }, req.user.id);
   }
 }
@@ -86,7 +142,7 @@ export class WorkspaceExtensionsController {
         return {
           ...e,
           workspaceEnabled: this.host.isEnabled(e.id, workspaceId),
-          settings: settings,
+          settings,
           menus: (e.contributes?.menus || []).map((m) => ({
             ...m,
             href: m.href.replace(':workspaceId', workspaceId).replace(':id', workspaceId),

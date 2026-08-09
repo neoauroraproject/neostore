@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { Badge, Button, Card, Input, PageHeader, Skeleton } from '@neostore/ui';
 import { api } from '../../../lib/api';
 import { loadSession } from '../../../lib/session';
@@ -91,18 +90,11 @@ export default function PlatformUpdatesPage() {
   const host = data?.host;
 
   return (
-    <main className="ns-container" style={{ paddingTop: 40, paddingBottom: 48, maxWidth: 800 }}>
+    <div style={{ maxWidth: 800 }}>
       <PageHeader
-        eyebrow="Super Admin"
+        eyebrow="System"
         title="System updates"
         description="Check GitHub releases and deploy GHCR images. Database schema is applied automatically by the API entrypoint."
-        actions={
-          <Link href="/platform">
-            <Button size="sm" variant="secondary">
-              Back
-            </Button>
-          </Link>
-        }
       />
       {loading ? <Skeleton height={180} radius={16} /> : null}
       {!loading ? (
@@ -201,6 +193,6 @@ export default function PlatformUpdatesPage() {
           {error ? <p style={{ color: 'var(--ns-danger)', margin: 0 }}>{error}</p> : null}
         </div>
       ) : null}
-    </main>
+    </div>
   );
 }

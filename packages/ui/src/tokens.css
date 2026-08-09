@@ -1,5 +1,5 @@
 /* NeoStore Design Tokens — Phase 1
-   Direction: ink + cool surface + teal accent (premium SaaS, not cream/purple) */
+   Direction: ink + emerald accent (premium SaaS, not cream/purple) */
 
 :root {
   /* Color */
@@ -7,25 +7,32 @@
   --ns-ink-soft: #1c2430;
   --ns-muted: #5b6573;
   --ns-faint: #8b95a5;
-  --ns-surface: #f4f6f8;
+  --ns-surface: #f3f5f7;
   --ns-surface-elevated: #ffffff;
-  --ns-surface-sunken: #e8ecf1;
+  --ns-surface-sunken: #e7ecef;
   --ns-border: #d5dbe3;
   --ns-border-strong: #b8c0cc;
-  --ns-accent: #0f766e;
-  --ns-accent-hover: #0d9488;
-  --ns-accent-soft: #ccfbf1;
-  --ns-accent-ink: #134e4a;
+  --ns-accent: #059669;
+  --ns-accent-hover: #047857;
+  --ns-accent-soft: #d1fae5;
+  --ns-accent-ink: #064e3b;
   --ns-danger: #b91c1c;
   --ns-danger-soft: #fee2e2;
   --ns-success: #047857;
   --ns-success-soft: #d1fae5;
   --ns-warning: #b45309;
   --ns-warning-soft: #fef3c7;
-  --ns-focus: #0d9488;
+  --ns-focus: #059669;
+
+  /* Platform (Super Admin) */
+  --ns-platform-rail: #0b0f14;
+  --ns-platform-rail-text: rgba(255, 255, 255, 0.72);
+  --ns-platform-rail-active: #ffffff;
+  --ns-platform-rail-hover: rgba(255, 255, 255, 0.08);
+  --ns-platform-accent: #34d399;
 
   /* Type */
-  --ns-font-sans: 'Manrope', system-ui, sans-serif;
+  --ns-font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
   --ns-font-display: 'Syne', var(--ns-font-sans);
   --ns-text-xs: 0.75rem;
   --ns-text-sm: 0.875rem;
@@ -71,6 +78,8 @@
 
   /* Layout */
   --ns-max: 1120px;
+  --ns-admin-max: 1280px;
+  --ns-sidebar-w: 260px;
   --ns-nav-h: 64px;
   --ns-bottom-nav-h: 64px;
 }

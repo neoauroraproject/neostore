@@ -1,0 +1,16 @@
+{
+  "id": "example.product.giftcard",
+  "name": "Gift Card Product Type",
+  "description": "Example custom product type for region-locked gift cards",
+  "author": "NeoStore Examples",
+  "version": "1.0.0",
+  "type": "product_type",
+  "compatibility": { "minCore": "0.5.0" },
+  "permissions": ["products", "settings"],
+  "channel": "community",
+  "contributes": {
+    "settings": [
+      { "key": "defaultRegion", "type": "string", "label": "Default region", "required": false }
+    ]
+  }
+}

@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Injectable,
   Module,
@@ -15,20 +16,43 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { DeliveryMode } from '@prisma/client';
+import { DeliveryMode, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExtensionHost } from '../extensions/extension-host';
 import { EventBus } from '../extensions/event-bus';
+import { resolveStoreTheme } from '../theme/resolve-helpers';
+import { assertPermission, type Permission, PERMISSIONS } from '../auth/rbac';
 
 @Injectable()
 export class WorkspaceGuardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async requireMember(userId: string, workspaceId: string) {
+  async requireMember(userId: string, workspaceId: string, permission?: Permission) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.status !== 'active') throw new NotFoundException('Workspace not found');
+    if (user.role === 'customer') throw new ForbiddenException('Insufficient permissions');
+
+    const workspace = await this.prisma.workspace.findUnique({ where: { id: workspaceId } });
+    if (!workspace) throw new NotFoundException('Workspace not found');
+    if (workspace.status === 'suspended' && user.role !== 'super_admin') {
+      throw new NotFoundException('Workspace not found');
+    }
+
+    if (user.role === 'super_admin') {
+      if (permission) assertPermission(Role.super_admin, permission);
+      return {
+        id: 'platform',
+        workspaceId,
+        userId,
+        role: Role.super_admin,
+      };
+    }
+
     const m = await this.prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
     });
     if (!m) throw new NotFoundException('Workspace not found');
+    if (permission) assertPermission(m.role, permission);
     return m;
   }
 }
@@ -44,25 +68,95 @@ export class CatalogService {
 
   async dashboard(userId: string, workspaceId: string) {
     await this.access.requireMember(userId, workspaceId);
-    const [products, orders, customers, revenue] = await Promise.all([
-      this.prisma.product.count({ where: { workspaceId } }),
-      this.prisma.order.count({ where: { workspaceId } }),
-      this.prisma.customer.count({ where: { workspaceId } }),
-      this.prisma.order.aggregate({
-        where: {
-          workspaceId,
-          status: { in: ['Completed', 'Delivered'] },
-        },
-        _sum: { amount: true },
-      }),
-    ]);
-    const store = await this.prisma.storeProfile.findUnique({ where: { workspaceId } });
+    const settledStatuses = ['Completed', 'Delivered'] as const;
+    const pendingStatuses = ['PendingPayment', 'Paid', 'Processing'] as const;
+
+    const [products, orders, customers, revenue, pendingAgg, recentOrders, topProductGroups, store] =
+      await Promise.all([
+        this.prisma.product.count({ where: { workspaceId } }),
+        this.prisma.order.count({ where: { workspaceId } }),
+        this.prisma.customer.count({ where: { workspaceId } }),
+        this.prisma.order.aggregate({
+          where: { workspaceId, status: { in: [...settledStatuses] } },
+          _sum: { amount: true },
+        }),
+        this.prisma.order.aggregate({
+          where: { workspaceId, status: { in: [...pendingStatuses] } },
+          _sum: { amount: true },
+        }),
+        this.prisma.order.findMany({
+          where: { workspaceId },
+          orderBy: { createdAt: 'desc' },
+          take: 8,
+          select: {
+            id: true,
+            trackingCode: true,
+            amount: true,
+            currency: true,
+            status: true,
+            createdAt: true,
+            product: { select: { id: true, name: true } },
+            customer: { select: { id: true, email: true, name: true } },
+          },
+        }),
+        this.prisma.order.groupBy({
+          by: ['productId'],
+          where: { workspaceId, status: { in: [...settledStatuses] } },
+          _sum: { amount: true },
+          _count: { _all: true },
+          orderBy: { _sum: { amount: 'desc' } },
+          take: 5,
+        }),
+        this.prisma.storeProfile.findUnique({ where: { workspaceId } }),
+      ]);
+
+    const productIds = topProductGroups.map((g) => g.productId);
+    const productRows = productIds.length
+      ? await this.prisma.product.findMany({
+          where: { id: { in: productIds } },
+          select: { id: true, name: true, imageUrl: true },
+        })
+      : [];
+    const productMap = new Map(productRows.map((p) => [p.id, p]));
+
+    const workspace = await this.prisma.workspace.findUnique({ where: { id: workspaceId } });
+    const gross = revenue._sum.amount || 0;
+    const commissionRate = Number(workspace?.commissionRate ?? 0.1);
+    const commission = gross * commissionRate;
+    const availableBalance = gross - commission;
+    const pendingBalance = pendingAgg._sum.amount || 0;
+
     return {
       products,
       orders,
       customers,
-      revenue: revenue._sum.amount || 0,
+      revenue: gross,
       slug: store?.slug,
+      wallet: {
+        availableBalance,
+        pendingBalance,
+        gross,
+        commission,
+        commissionRate,
+        note: 'Snapshot from delivered/completed orders − workspace commissionRate; see Wallet for ledger truth',
+      },
+      recentOrders: recentOrders.map((o) => ({
+        id: o.id,
+        code: o.trackingCode,
+        amount: o.amount,
+        currency: o.currency,
+        status: o.status,
+        createdAt: o.createdAt,
+        productName: o.product?.name,
+        customerLabel: o.customer?.name || o.customer?.email || 'Customer',
+      })),
+      topProducts: topProductGroups.map((g) => ({
+        productId: g.productId,
+        name: productMap.get(g.productId)?.name || 'Product',
+        imageUrl: productMap.get(g.productId)?.imageUrl || null,
+        orders: g._count._all,
+        revenue: g._sum.amount || 0,
+      })),
     };
   }
 
@@ -123,9 +217,9 @@ export class CatalogService {
   }
 
   async updateCategory(userId: string, workspaceId: string, id: string, body: Record<string, unknown>) {
-    await this.access.requireMember(userId, workspaceId);
-    return this.prisma.category.update({
-      where: { id },
+    await this.access.requireMember(userId, workspaceId, PERMISSIONS.CATALOG_MANAGE);
+    const result = await this.prisma.category.updateMany({
+      where: { id, workspaceId },
       data: {
         name: body.name as string | undefined,
         description: body.description as string | undefined,
@@ -135,11 +229,14 @@ export class CatalogService {
         enabled: body.enabled as boolean | undefined,
       },
     });
+    if (!result.count) throw new NotFoundException('Category not found');
+    return this.prisma.category.findFirstOrThrow({ where: { id, workspaceId } });
   }
 
   async deleteCategory(userId: string, workspaceId: string, id: string) {
-    await this.access.requireMember(userId, workspaceId);
-    await this.prisma.category.delete({ where: { id } });
+    await this.access.requireMember(userId, workspaceId, PERMISSIONS.CATALOG_MANAGE);
+    const result = await this.prisma.category.deleteMany({ where: { id, workspaceId } });
+    if (!result.count) throw new NotFoundException('Category not found');
     return { ok: true };
   }
 
@@ -242,7 +339,9 @@ export class CatalogService {
   }
 
   async updateProduct(userId: string, workspaceId: string, id: string, body: Record<string, unknown>) {
-    await this.access.requireMember(userId, workspaceId);
+    await this.access.requireMember(userId, workspaceId, PERMISSIONS.CATALOG_MANAGE);
+    const existing = await this.prisma.product.findFirst({ where: { id, workspaceId } });
+    if (!existing) throw new NotFoundException('Product not found');
     const product = await this.prisma.product.update({
       where: { id },
       data: {
@@ -270,8 +369,9 @@ export class CatalogService {
   }
 
   async deleteProduct(userId: string, workspaceId: string, id: string) {
-    await this.access.requireMember(userId, workspaceId);
-    await this.prisma.product.delete({ where: { id } });
+    await this.access.requireMember(userId, workspaceId, PERMISSIONS.CATALOG_MANAGE);
+    const result = await this.prisma.product.deleteMany({ where: { id, workspaceId } });
+    if (!result.count) throw new NotFoundException('Product not found');
     return { ok: true };
   }
 
@@ -304,6 +404,7 @@ export class CatalogService {
     branding?: unknown;
     themeId?: string | null;
     themeConfig?: unknown;
+    themeDraft?: unknown;
     manualDeliverSlaMinutes?: number;
   }) {
     const [categories, products, platform] = await Promise.all([
@@ -327,6 +428,7 @@ export class CatalogService {
       ...((store.homepageConfig || {}) as object),
       ...((store.themeConfig || {}) as object),
     };
+    const theme = resolveStoreTheme(store, 'published');
     return {
       store: {
         title: store.title,
@@ -337,6 +439,15 @@ export class CatalogService {
         homepageConfig,
         branding: store.branding ?? {},
         themeId: store.themeId || 'neostore.theme.marketplace',
+        theme: {
+          id: theme.id,
+          version: theme.version,
+          name: theme.name,
+          config: theme.config,
+          cssVars: theme.cssVars,
+          sections: theme.sections,
+          layouts: theme.layouts,
+        },
         manualDeliverSlaMinutes: store.manualDeliverSlaMinutes ?? 60,
         workspaceId: store.workspaceId,
         cryptoAssets: platformValue.cryptoAssets || [],
@@ -352,7 +463,56 @@ export class CatalogService {
       })),
       productTypes: this.host.list('product_type'),
       paymentGateways: this.host.listEnabledPayments(store.workspaceId),
+      checkoutMethods: this.listCheckoutMethods(store.workspaceId),
     };
+  }
+
+  /** Public checkout method list with payee details (no circular dep on PaymentOrchestrator). */
+  private listCheckoutMethods(workspaceId: string) {
+    const methodToGateway: Record<string, string> = {
+      manual_bank: 'neostore.payment.manual_bank',
+      manual_crypto: 'neostore.payment.manual_crypto',
+      cryptomus: 'neostore.payment.cryptomus',
+      nowpayments: 'neostore.payment.nowpayments',
+    };
+    return this.host.listEnabledPayments(workspaceId).map((g) => {
+      const id = g.id;
+      const method =
+        Object.entries(methodToGateway).find(([, gid]) => gid === id)?.[0] ||
+        id.replace(/^neostore\.payment\./, '');
+      const settings = (this.host.context(workspaceId, id).settings || {}) as Record<string, unknown>;
+      const payee = {
+        accountName: settings.accountName ? String(settings.accountName) : null,
+        accountNumber:
+          settings.accountNumber || settings.iban
+            ? String(settings.accountNumber || settings.iban)
+            : null,
+        walletAddress:
+          settings.walletAddress || settings.address
+            ? String(settings.walletAddress || settings.address)
+            : null,
+        network: settings.network ? String(settings.network) : null,
+        asset: settings.asset || settings.currency ? String(settings.asset || settings.currency) : null,
+        instructions:
+          settings.instructions || settings.accountDetails
+            ? String(settings.instructions || settings.accountDetails)
+            : null,
+      };
+      const configured = Boolean(
+        payee.instructions ||
+          payee.accountNumber ||
+          payee.walletAddress ||
+          method === 'cryptomus' ||
+          method === 'nowpayments',
+      );
+      return {
+        method,
+        gatewayId: id,
+        name: String(settings.displayName || method.replace(/_/g, ' ')),
+        payee,
+        configured,
+      };
+    });
   }
 }
 

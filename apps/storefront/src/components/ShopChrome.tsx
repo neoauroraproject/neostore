@@ -13,12 +13,16 @@ export function ShopChrome({
   children,
   topMenu = [],
   themeClass,
+  logoUrl,
+  showSearch = true,
 }: {
   storeTitle: string;
   storeSlug: string;
   children: React.ReactNode;
   topMenu?: MenuItem[];
   themeClass?: string;
+  logoUrl?: string;
+  showSearch?: boolean;
 }) {
   const pathname = usePathname() || '/';
   const base = storeSlug ? `/${storeSlug}` : '';
@@ -74,20 +78,25 @@ export function ShopChrome({
       <StoreShell
         brand={
           <Link href={homeHref} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-            <span
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 10,
-                background: 'var(--ns-ink)',
-                color: '#fff',
-                display: 'grid',
-                placeItems: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Icon name="spark" size={16} />
-            </span>
+            {logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={logoUrl} alt="" style={{ width: 32, height: 32, borderRadius: 10, objectFit: 'cover' }} />
+            ) : (
+              <span
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 10,
+                  background: 'var(--ns-ink)',
+                  color: '#fff',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Icon name="spark" size={16} />
+              </span>
+            )}
             <span
               style={{
                 fontFamily: 'var(--ns-font-display)',
@@ -117,6 +126,7 @@ export function ShopChrome({
             : undefined
         }
         searchSlot={
+          showSearch ? (
           <form
             onSubmit={submitSearch}
             className={`ns-search-expand ${searchOpen ? 'is-open' : ''}`}
@@ -160,6 +170,7 @@ export function ShopChrome({
               />
             ) : null}
           </form>
+          ) : undefined
         }
         topRight={
           <>

@@ -3,39 +3,35 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { createHash, createHmac, randomBytes } from 'crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { ExtensionStatus, Prisma } from '@prisma/client';
+import {
+  CORE_VERSION,
+  canonicalPackagePayload,
+  cmpVersion,
+  validateExtensionManifest,
+  type ExtensionManifest,
+  type ExtensionType,
+} from '@neostore/sdk';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExtensionHost } from './extension-host';
 import { EventBus } from './event-bus';
-import type { ExtensionManifest, ExtensionType } from './types';
-
-const CORE_VERSION = '0.4.0';
-const ALLOWED_TYPES = new Set<string>([
-  'payment_gateway',
-  'product_type',
-  'delivery_provider',
-  'email_provider',
-  'notification_provider',
-  'auth_provider',
-  'theme',
-  'widget',
-  'report',
-  'importer',
-  'exporter',
-  'integration',
-  'automation',
-  'ai_provider',
-  'analytics',
-  'shipping_provider',
-]);
 
 function extensionsRoot() {
-  const base = process.env.EXTENSIONS_PATH || join(process.env.STORAGE_LOCAL_PATH || join(process.cwd(), 'data'), 'extensions');
+  const base =
+    process.env.EXTENSIONS_PATH ||
+    join(process.env.STORAGE_LOCAL_PATH || join(process.cwd(), 'data'), 'extensions');
   if (!existsSync(base)) mkdirSync(base, { recursive: true });
   return resolve(base);
+}
+
+function registryPath() {
+  const p =
+    process.env.EXTENSION_REGISTRY_PATH ||
+    join(process.cwd(), 'extensions', 'registry', 'catalog.json');
+  return resolve(p);
 }
 
 function safeId(id: string) {
@@ -44,6 +40,35 @@ function safeId(id: string) {
   }
   return id;
 }
+
+function safeEqualHex(a: string, b: string) {
+  try {
+    const ba = Buffer.from(a, 'hex');
+    const bb = Buffer.from(b, 'hex');
+    if (ba.length !== bb.length || ba.length === 0) return false;
+    return timingSafeEqual(ba, bb);
+  } catch {
+    return a === b;
+  }
+}
+
+export type RegistryPackage = {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  type: string;
+  author: string;
+  channel: 'official' | 'community';
+  permissions: string[];
+  checksumSha256: string;
+  signature?: string | null;
+  packageUrl?: string | null;
+  homepage?: string;
+  deprecated?: { since: string; message: string; successor?: string };
+  manifest: ExtensionManifest;
+  files?: Record<string, string>;
+};
 
 @Injectable()
 export class PluginManagerService {
@@ -62,11 +87,129 @@ export class PluginManagerService {
       official: Boolean(e.official),
       enabled: e.enabled,
       contributes: e.contributes,
+      channel: e.official ? 'official' : 'community',
+      permissions: e.permissions,
     }));
   }
 
   async listInstalled() {
     return this.prisma.installedExtension.findMany({ orderBy: { name: 'asc' } });
+  }
+
+  loadRegistryCatalog(): RegistryPackage[] {
+    const p = registryPath();
+    if (!existsSync(p)) return [];
+    try {
+      const raw = JSON.parse(readFileSync(p, 'utf8'));
+      return Array.isArray(raw?.packages) ? raw.packages : Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Manager views: installed | available | updates | disabled | official | community
+   */
+  async manager(tab: string = 'installed') {
+    const installed = await this.listInstalled();
+    const runtime = this.host.list();
+    const registry = this.loadRegistryCatalog();
+    const installedIds = new Set(installed.map((i) => i.extensionId));
+    const runtimeById = new Map(runtime.map((r) => [r.id, r]));
+
+    const withMeta = installed.map((row) => {
+      const rt = runtimeById.get(row.extensionId);
+      const reg = registry.find((p) => p.id === row.extensionId);
+      const updateAvailable = reg
+        ? cmpVersion(reg.version, row.version) > 0
+        : false;
+      return {
+        ...row,
+        official: Boolean((row.manifest as any)?.official) || row.channel === 'official',
+        runtimeEnabled: rt?.enabled ?? row.status === ExtensionStatus.enabled,
+        updateAvailable,
+        latestVersion: reg?.version || row.version,
+        permissionsDisplay: row.permissions,
+      };
+    });
+
+    switch (tab) {
+      case 'available':
+        return {
+          tab,
+          coreVersion: CORE_VERSION,
+          items: registry
+            .filter((p) => !installedIds.has(p.id))
+            .map((p) => ({
+              id: p.id,
+              name: p.name,
+              version: p.version,
+              type: p.type,
+              channel: p.channel,
+              description: p.description,
+              permissions: p.permissions,
+              author: p.author,
+              checksumSha256: p.checksumSha256,
+              signatureRequired: Boolean(p.signature),
+              deprecated: p.deprecated,
+            })),
+        };
+      case 'updates':
+        return {
+          tab,
+          coreVersion: CORE_VERSION,
+          items: withMeta.filter((i) => i.updateAvailable),
+        };
+      case 'disabled':
+        return {
+          tab,
+          coreVersion: CORE_VERSION,
+          items: withMeta.filter((i) => i.status === ExtensionStatus.disabled || i.runtimeEnabled === false),
+        };
+      case 'official':
+        return {
+          tab,
+          coreVersion: CORE_VERSION,
+          items: [
+            ...withMeta.filter((i) => i.official || i.channel === 'official'),
+            ...registry
+              .filter((p) => p.channel === 'official' && !installedIds.has(p.id))
+              .map((p) => ({
+                extensionId: p.id,
+                name: p.name,
+                version: p.version,
+                type: p.type,
+                channel: 'official',
+                status: 'available',
+                description: p.description,
+                permissions: p.permissions,
+              })),
+          ],
+        };
+      case 'community':
+        return {
+          tab,
+          coreVersion: CORE_VERSION,
+          items: [
+            ...withMeta.filter((i) => !i.official && i.channel !== 'official'),
+            ...registry
+              .filter((p) => p.channel === 'community' && !installedIds.has(p.id))
+              .map((p) => ({
+                extensionId: p.id,
+                name: p.name,
+                version: p.version,
+                type: p.type,
+                channel: 'community',
+                status: 'available',
+                description: p.description,
+                permissions: p.permissions,
+              })),
+          ],
+        };
+      case 'installed':
+      default:
+        return { tab: 'installed', coreVersion: CORE_VERSION, items: withMeta };
+    }
   }
 
   async audit(action: string, extensionId: string, actor?: string, meta?: object) {
@@ -81,53 +224,87 @@ export class PluginManagerService {
   }
 
   validateManifest(raw: unknown): ExtensionManifest {
-    const m = raw as ExtensionManifest;
-    if (!m?.id || !m?.name || !m?.version || !m?.type) {
-      throw new BadRequestException('Manifest missing id/name/version/type');
+    const result = validateExtensionManifest(raw, CORE_VERSION);
+    if (!result.ok || !result.manifest) {
+      throw new BadRequestException({
+        message: 'Invalid extension manifest',
+        errors: result.errors,
+        warnings: result.warnings,
+      });
     }
-    safeId(m.id);
-    if (!ALLOWED_TYPES.has(m.type)) throw new BadRequestException(`Type not allowed: ${m.type}`);
-    if (!Array.isArray(m.permissions)) throw new BadRequestException('permissions required');
-    const min = m.compatibility?.minCore || '0.1.0';
-    if (this.cmpVersion(CORE_VERSION, min) < 0) {
-      throw new BadRequestException(`Requires NeoStore >= ${min}`);
-    }
-    return {
-      author: m.author || 'unknown',
-      description: m.description || '',
-      homepage: m.homepage,
-      repository: m.repository,
-      compatibility: m.compatibility || { minCore: '0.1.0' },
-      dependencies: m.dependencies || [],
-      contributes: m.contributes || {},
-      permissions: m.permissions,
-      id: m.id,
-      name: m.name,
-      version: m.version,
-      type: m.type as ExtensionType,
-      main: m.main,
-      entry: m.entry,
-      official: Boolean(m.official),
-    };
+    return result.manifest;
   }
 
-  private cmpVersion(a: string, b: string) {
-    const pa = a.replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
-    const pb = b.replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
-    for (let i = 0; i < 3; i++) {
-      if ((pa[i] || 0) < (pb[i] || 0)) return -1;
-      if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+  private verifyIntegrity(payload: string, checksumSha256: string, signature?: string | null) {
+    const actual = createHash('sha256').update(payload).digest('hex');
+    if (!safeEqualHex(actual, checksumSha256.toLowerCase()) && actual !== checksumSha256) {
+      throw new BadRequestException('Package integrity check failed (checksum mismatch)');
     }
-    return 0;
+    const secret = process.env.EXTENSION_REGISTRY_SIGNING_SECRET;
+    if (signature) {
+      if (!secret) {
+        throw new BadRequestException(
+          'Package is signed but EXTENSION_REGISTRY_SIGNING_SECRET is not configured',
+        );
+      }
+      const expected = createHmac('sha256', secret).update(payload).digest('hex');
+      if (!safeEqualHex(expected, signature.toLowerCase()) && expected !== signature) {
+        throw new BadRequestException('Package signature verification failed');
+      }
+    } else if (process.env.EXTENSION_REQUIRE_SIGNATURE === '1') {
+      throw new BadRequestException('Unsigned packages are not allowed on this instance');
+    }
+    return actual;
   }
 
-  /** Install from pasted manifest JSON (local/dev path). Keeps data on reinstall. */
-  async installFromManifest(body: { manifest: unknown; sourceRepo?: string }, actor?: string) {
+  /**
+   * Controlled package install — never clones arbitrary git.
+   * Body: manifest + files map + checksumSha256 + optional signature.
+   */
+  async installPackage(
+    body: {
+      manifest: unknown;
+      files?: Record<string, string>;
+      checksumSha256: string;
+      signature?: string;
+      channel?: 'official' | 'community';
+      source?: string;
+    },
+    actor?: string,
+  ) {
     const manifest = this.validateManifest(body.manifest);
+    if (!body.checksumSha256) throw new BadRequestException('checksumSha256 required');
+
+    // Dependency check
+    for (const dep of manifest.dependencies || []) {
+      const depId = dep.includes('@') ? dep.split('@')[0] : dep;
+      const installed = await this.prisma.installedExtension.findUnique({ where: { extensionId: depId } });
+      const inHost = this.host.getManifest(depId);
+      if (!installed && !inHost) {
+        throw new BadRequestException(`Missing dependency: ${dep}`);
+      }
+    }
+
+    const files = body.files || {
+      'neostore.extension.json': JSON.stringify(manifest, null, 2),
+    };
+    if (!files['neostore.extension.json']) {
+      files['neostore.extension.json'] = JSON.stringify(manifest, null, 2);
+    }
+
+    const payload = canonicalPackagePayload({ manifest, files });
+    const checksum = this.verifyIntegrity(payload, body.checksumSha256, body.signature);
+
     const dir = join(extensionsRoot(), safeId(manifest.id));
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'neostore.extension.json'), JSON.stringify(manifest, null, 2), 'utf8');
+    for (const [rel, content] of Object.entries(files)) {
+      const safeRel = rel.replace(/\.\./g, '').replace(/^\/+/, '');
+      const target = join(dir, safeRel);
+      mkdirSync(join(target, '..'), { recursive: true });
+      writeFileSync(target, content, 'utf8');
+    }
 
+    const channel = body.channel || manifest.channel || (manifest.official ? 'official' : 'community');
     const row = await this.prisma.installedExtension.upsert({
       where: { extensionId: manifest.id },
       create: {
@@ -137,64 +314,129 @@ export class PluginManagerService {
         type: manifest.type,
         status: ExtensionStatus.installed,
         manifest: manifest as object,
-        sourceRepo: body.sourceRepo || `local://${manifest.id}`,
+        sourceRepo: body.source || `registry://${manifest.id}@${manifest.version}`,
         permissions: manifest.permissions,
+        checksumSha256: checksum,
+        signature: body.signature || null,
+        channel,
+        packagePath: dir,
+        integrityOk: true,
       },
       update: {
         name: manifest.name,
         version: manifest.version,
         type: manifest.type,
         manifest: manifest as object,
-        sourceRepo: body.sourceRepo || undefined,
+        sourceRepo: body.source || undefined,
         permissions: manifest.permissions,
+        checksumSha256: checksum,
+        signature: body.signature || null,
+        channel,
+        packagePath: dir,
+        integrityOk: true,
       },
     });
 
-    // Themes/payments without runtime JS stay as metadata; official ones already in Host
     if (!this.host.getManifest(manifest.id)) {
+      // Metadata-only registration — community JS is NOT executed in-process
       this.host.register(manifest, { type: manifest.type, id: manifest.id }, false, 'installed');
     }
 
-    await this.audit('install', manifest.id, actor, { version: manifest.version });
-    await this.events.emit('ExtensionInstalled', { extensionId: manifest.id });
-    return { ok: true, extension: row };
-  }
+    await this.audit('install_package', manifest.id, actor, {
+      version: manifest.version,
+      channel,
+      integrityOk: true,
+      permissions: manifest.permissions,
+    });
+    await this.events.emit('ExtensionInstalled', {
+      extensionId: manifest.id,
+      version: manifest.version,
+      channel,
+    });
 
-  async installFromGit(repository: string, actor?: string) {
-    if (!repository || !/^https:\/\//i.test(repository)) {
-      throw new BadRequestException('repository must be an https URL');
-    }
-    const extensionId = `git.${createHash('sha256').update(repository).digest('hex').slice(0, 16)}`;
-    const manifest = this.validateManifest({
-      id: extensionId,
-      name: `Git: ${repository.replace(/^https:\/\//, '').slice(0, 48)}`,
-      description: `Pending clone from ${repository}`,
-      version: '0.0.0-pending',
-      type: 'integration',
-      permissions: ['settings'],
-      compatibility: { minCore: '0.1.0' },
-      repository,
-      contributes: {},
-    });
-    const row = await this.prisma.installedExtension.upsert({
-      where: { extensionId },
-      create: {
-        extensionId,
-        name: manifest.name,
-        version: manifest.version,
-        type: manifest.type,
-        status: ExtensionStatus.installed,
-        manifest: manifest as object,
-        sourceRepo: repository,
-        permissions: manifest.permissions,
-      },
-      update: { sourceRepo: repository, manifest: manifest as object },
-    });
-    await this.audit('install_git_pending', extensionId, actor, { repository });
     return {
       ok: true,
       extension: row,
-      note: 'Recorded. Full git clone + integrity check runs in isolated worker; enable after review.',
+      warnings: [
+        ...(manifest.deprecated ? [`Deprecated: ${manifest.deprecated.message}`] : []),
+        'Community package code is not executed in the API process. Official APIs only; see docs/EXTENSION-DEVELOPERS.md.',
+      ],
+      permissions: manifest.permissions,
+    };
+  }
+
+  async installFromRegistry(packageId: string, version?: string, actor?: string) {
+    const catalog = this.loadRegistryCatalog();
+    const pkg = catalog.find(
+      (p) => p.id === packageId && (!version || p.version === version),
+    );
+    if (!pkg) throw new NotFoundException('Package not found in registry catalog');
+    return this.installPackage(
+      {
+        manifest: pkg.manifest || pkg,
+        files: pkg.files,
+        checksumSha256: pkg.checksumSha256,
+        signature: pkg.signature || undefined,
+        channel: pkg.channel,
+        source: pkg.packageUrl || `registry://${pkg.id}@${pkg.version}`,
+      },
+      actor,
+    );
+  }
+
+  /** Install from pasted manifest JSON (local/dev). Still validates manifest + deps. */
+  async installFromManifest(body: { manifest: unknown; sourceRepo?: string }, actor?: string) {
+    const manifest = this.validateManifest(body.manifest);
+    const files = { 'neostore.extension.json': JSON.stringify(manifest, null, 2) };
+    const payload = canonicalPackagePayload({ manifest, files });
+    const checksum = createHash('sha256').update(payload).digest('hex');
+    // Dev path: allow unsigned with warning unless REQUIRE_SIGNATURE
+    return this.installPackage(
+      {
+        manifest,
+        files,
+        checksumSha256: checksum,
+        channel: manifest.official ? 'official' : 'community',
+        source: body.sourceRepo || `local://${manifest.id}`,
+      },
+      actor,
+    );
+  }
+
+  async installFromGit(_repository: string, _actor?: string) {
+    throw new BadRequestException({
+      message:
+        'Raw GitHub/git install is disabled. Publish a signed registry package (manifest + files + checksumSha256).',
+      docs: '/docs/EXTENSION-DEVELOPERS.md#installation',
+      use: 'POST /api/admin/extensions/install/package or /install/registry',
+    });
+  }
+
+  async previewInstall(manifestRaw: unknown) {
+    const result = validateExtensionManifest(manifestRaw, CORE_VERSION);
+    if (!result.ok || !result.manifest) {
+      return {
+        ok: false as const,
+        errors: result.errors,
+        warnings: result.warnings,
+      };
+    }
+    const missingDeps: string[] = [];
+    for (const dep of result.manifest.dependencies || []) {
+      const depId = dep.includes('@') ? dep.split('@')[0] : dep;
+      if (!this.host.getManifest(depId)) {
+        const installed = await this.prisma.installedExtension.findUnique({ where: { extensionId: depId } });
+        if (!installed) missingDeps.push(dep);
+      }
+    }
+    return {
+      ok: true as const,
+      errors: result.errors,
+      warnings: result.warnings,
+      manifest: result.manifest,
+      permissions: result.manifest.permissions,
+      missingDependencies: missingDeps,
+      coreVersion: CORE_VERSION,
     };
   }
 
@@ -209,7 +451,7 @@ export class PluginManagerService {
     });
     await this.audit(enabled ? 'enable' : 'disable', extensionId, actor);
     await this.events.emit(enabled ? 'ExtensionEnabled' : 'ExtensionDisabled', { extensionId });
-    return { ok: true, enabled };
+    return { ok: true, enabled, note: enabled ? undefined : 'Disabled — workspace settings retained' };
   }
 
   async setWorkspaceEnabled(workspaceId: string, extensionId: string, enabled: boolean, actor?: string) {
@@ -217,7 +459,6 @@ export class PluginManagerService {
     if (!installed) throw new NotFoundException('Extension not installed');
 
     if (installed.type === 'theme' && enabled) {
-      // Only one active theme per workspace
       const themes = await this.prisma.installedExtension.findMany({ where: { type: 'theme' } });
       for (const t of themes) {
         if (t.extensionId === extensionId) continue;
@@ -276,7 +517,9 @@ export class PluginManagerService {
     if (!installed) throw new NotFoundException('Extension not installed');
     const manifest = (installed.manifest || {}) as unknown as ExtensionManifest;
     const fields = manifest.contributes?.settings || [];
-    const next: Record<string, unknown> = { ...(await this.getWorkspaceSettings(workspaceId, extensionId)) };
+    const next: Record<string, unknown> = {
+      ...(await this.getWorkspaceSettings(workspaceId, extensionId)),
+    };
     for (const f of fields) {
       if (settings[f.key] === undefined) continue;
       if (f.type === 'secret' && settings[f.key]) {
@@ -286,7 +529,6 @@ export class PluginManagerService {
         next[f.key] = settings[f.key];
       }
     }
-    // allow passthrough keys for flexibility
     for (const [k, v] of Object.entries(settings)) {
       if (fields.some((f) => f.key === k)) continue;
       next[k] = v;
@@ -327,7 +569,7 @@ export class PluginManagerService {
     return (we?.settings || {}) as Record<string, unknown>;
   }
 
-  /** Deactivate keeps settings. Uninstall optionally purges. */
+  /** Disable/uninstall keeps data unless purgeData=true. */
   async uninstall(extensionId: string, opts: { purgeData?: boolean }, actor?: string) {
     const installed = await this.prisma.installedExtension.findUnique({
       where: { extensionId },
@@ -335,27 +577,45 @@ export class PluginManagerService {
     });
     if (!installed) throw new NotFoundException('Not found');
     if (installed.sourceRepo?.startsWith('local://official') || (installed.manifest as any)?.official) {
-      throw new BadRequestException('Cannot uninstall official bundled extensions');
+      throw new BadRequestException('Cannot uninstall official bundled extensions — disable instead');
     }
     if (installed.workspaces.some((w) => w.enabled)) {
-      throw new BadRequestException('Deactivate on all workspaces before uninstall');
+      throw new BadRequestException('Disable on all workspaces before uninstall');
     }
+
     if (opts.purgeData) {
       await this.prisma.workspaceExtension.deleteMany({ where: { installedExtensionId: installed.id } });
+      await this.prisma.installedExtension.delete({ where: { id: installed.id } });
+      const dir = join(extensionsRoot(), extensionId);
+      if (existsSync(dir) && dir.startsWith(extensionsRoot())) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    } else {
+      // Retain workspace settings for re-install; mark uninstalled
+      await this.prisma.workspaceExtension.updateMany({
+        where: { installedExtensionId: installed.id },
+        data: { enabled: false },
+      });
+      await this.prisma.installedExtension.update({
+        where: { id: installed.id },
+        data: { status: 'uninstalled' },
+      });
     }
-    await this.prisma.installedExtension.delete({ where: { id: installed.id } });
+
     try {
       this.host.disable(extensionId);
     } catch {
       /* not in memory */
     }
-    const dir = join(extensionsRoot(), extensionId);
-    if (existsSync(dir) && dir.startsWith(extensionsRoot())) {
-      rmSync(dir, { recursive: true, force: true });
-    }
     await this.audit('uninstall', extensionId, actor, { purgeData: Boolean(opts.purgeData) });
     await this.events.emit('ExtensionUninstalled', { extensionId, purgeData: opts.purgeData });
-    return { ok: true };
+    return {
+      ok: true,
+      dataPurged: Boolean(opts.purgeData),
+      warning: opts.purgeData
+        ? 'Workspace settings and package files were permanently removed.'
+        : 'Extension marked uninstalled. Workspace settings were retained.',
+    };
   }
 
   async menusForWorkspace(workspaceId: string, location: string) {
@@ -363,7 +623,8 @@ export class PluginManagerService {
   }
 
   private encryptSecret(value: string) {
-    const key = process.env.JWT_SECRET || 'neostore-dev-secret';
+    const key = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'neostore-dev-secret');
+    if (!key) throw new Error('JWT_SECRET required to encrypt extension secrets');
     const iv = randomBytes(8).toString('hex');
     const mac = createHmac('sha256', key).update(iv + value).digest('hex').slice(0, 32);
     return `enc:${iv}:${mac}:${Buffer.from(value, 'utf8').toString('base64url')}`;
@@ -371,7 +632,8 @@ export class PluginManagerService {
 
   private tryDecryptSecret(value: string) {
     if (!value?.startsWith('enc:')) return value;
-    const key = process.env.JWT_SECRET || 'neostore-dev-secret';
+    const key = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'neostore-dev-secret');
+    if (!key) throw new Error('JWT_SECRET required to decrypt extension secrets');
     const parts = value.split(':');
     if (parts.length < 4) return '';
     const iv = parts[1];
