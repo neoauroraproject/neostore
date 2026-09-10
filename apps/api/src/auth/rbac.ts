@@ -1,66 +1,33 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Role } from '@prisma/client';
+import {
+  PERMISSIONS,
+  roleHasPermission as pkgRoleHas,
+  permissionsForRole as pkgPermissionsForRole,
+  can as pkgCan,
+  isPlatformRole as pkgIsPlatform,
+  isSellerMembershipRole as pkgIsSeller,
+  type Permission,
+  type PermissionScope,
+  type NeoRole,
+} from '@neostore/permissions';
 
-/** Explicit permissions — backend is source of truth. */
-export const PERMISSIONS = {
-  PLATFORM_MANAGE: 'platform:manage',
-  PLATFORM_SELLERS: 'platform:sellers',
-  PLATFORM_APPLICATIONS: 'platform:applications',
-  PLATFORM_AUDIT: 'platform:audit',
-  WORKSPACE_READ: 'workspace:read',
-  WORKSPACE_MANAGE: 'workspace:manage',
-  CATALOG_MANAGE: 'catalog:manage',
-  ORDERS_MANAGE: 'orders:manage',
-  FINANCE_READ: 'finance:read',
-  FINANCE_MANAGE: 'finance:manage',
-  CUSTOMERS_READ: 'customers:read',
-  EXTENSIONS_MANAGE: 'extensions:manage',
-  ANALYTICS_READ: 'analytics:read',
-  SETTINGS_MANAGE: 'settings:manage',
-} as const;
-
-export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
-
-const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
-  super_admin: Object.values(PERMISSIONS),
-  workspace_owner: [
-    PERMISSIONS.WORKSPACE_READ,
-    PERMISSIONS.WORKSPACE_MANAGE,
-    PERMISSIONS.CATALOG_MANAGE,
-    PERMISSIONS.ORDERS_MANAGE,
-    PERMISSIONS.FINANCE_READ,
-    PERMISSIONS.FINANCE_MANAGE,
-    PERMISSIONS.CUSTOMERS_READ,
-    PERMISSIONS.EXTENSIONS_MANAGE,
-    PERMISSIONS.ANALYTICS_READ,
-    PERMISSIONS.SETTINGS_MANAGE,
-  ],
-  workspace_admin: [
-    PERMISSIONS.WORKSPACE_READ,
-    PERMISSIONS.WORKSPACE_MANAGE,
-    PERMISSIONS.CATALOG_MANAGE,
-    PERMISSIONS.ORDERS_MANAGE,
-    PERMISSIONS.FINANCE_READ,
-    PERMISSIONS.CUSTOMERS_READ,
-    PERMISSIONS.ANALYTICS_READ,
-    PERMISSIONS.SETTINGS_MANAGE,
-  ],
-  operator: [
-    PERMISSIONS.WORKSPACE_READ,
-    PERMISSIONS.CATALOG_MANAGE,
-    PERMISSIONS.ORDERS_MANAGE,
-    PERMISSIONS.CUSTOMERS_READ,
-    PERMISSIONS.ANALYTICS_READ,
-  ],
-  customer: [],
-};
+export {
+  PERMISSIONS,
+  FEATURE_FLAGS,
+  DEFAULT_FEATURE_FLAGS,
+  effectivePermissions,
+  type Permission,
+  type FeatureFlag,
+  type PermissionScope,
+} from '@neostore/permissions';
 
 export function permissionsForRole(role: Role): Permission[] {
-  return ROLE_PERMISSIONS[role] || [];
+  return pkgPermissionsForRole(role as NeoRole);
 }
 
 export function roleHasPermission(role: Role, permission: Permission): boolean {
-  return permissionsForRole(role).includes(permission);
+  return pkgRoleHas(role as NeoRole, permission);
 }
 
 export function assertPermission(role: Role, permission: Permission) {
@@ -69,14 +36,24 @@ export function assertPermission(role: Role, permission: Permission) {
   }
 }
 
+export function can(input: {
+  role: Role | string;
+  permission: Permission | string;
+  scope: PermissionScope;
+  actingWorkspaceId?: string | null;
+}): boolean {
+  return pkgCan({
+    role: input.role as NeoRole,
+    permission: input.permission,
+    scope: input.scope,
+    actingWorkspaceId: input.actingWorkspaceId,
+  });
+}
+
 export function isPlatformRole(role: Role) {
-  return role === Role.super_admin;
+  return pkgIsPlatform(role);
 }
 
 export function isSellerMembershipRole(role: Role) {
-  return (
-    role === Role.workspace_owner ||
-    role === Role.workspace_admin ||
-    role === Role.operator
-  );
+  return pkgIsSeller(role);
 }

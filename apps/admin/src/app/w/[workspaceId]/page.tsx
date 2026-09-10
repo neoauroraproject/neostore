@@ -110,6 +110,41 @@ export default function SellerDashboardPage() {
 
       {!loading && !error && dash ? (
         <>
+          {dash.launch && !dash.launch.ready ? (
+            <Card padding={20} style={{ marginBottom: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <strong>Launch checklist</strong>
+                  <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ns-muted)' }}>
+                    Finish these steps to publish your store ({dash.launch.stepsComplete}/{dash.launch.stepsTotal}).
+                  </p>
+                </div>
+                <Badge tone={dash.launch.ready ? 'success' : 'warning'}>
+                  {dash.launch.ready ? 'Ready' : 'In progress'}
+                </Badge>
+              </div>
+              <ul style={{ margin: '14px 0 0', paddingInlineStart: 18, display: 'grid', gap: 8, fontSize: 13 }}>
+                {[
+                  { ok: dash.launch.logo, label: 'Add logo / branding', href: `/w/${workspaceId}/theme` },
+                  { ok: dash.launch.theme, label: 'Publish theme', href: `/w/${workspaceId}/theme` },
+                  { ok: dash.launch.payment, label: 'Activate a payment method', href: `/w/${workspaceId}/extensions` },
+                  { ok: dash.launch.product, label: 'Add at least one product', href: `/w/${workspaceId}/products/new` },
+                  { ok: dash.launch.published, label: 'Store is enabled', href: `/w/${workspaceId}/settings` },
+                  { ok: dash.launch.telegram, label: 'Connect Telegram bot (optional)', href: `/w/${workspaceId}/settings` },
+                  { ok: dash.launch.domain, label: 'Custom domain (optional)', href: `/w/${workspaceId}/domains` },
+                ].map((s) => (
+                  <li key={s.label} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Badge tone={s.ok ? 'success' : 'warning'} style={{ minWidth: 52 }}>
+                      {s.ok ? 'Done' : 'Todo'}
+                    </Badge>
+                    <Link href={s.href} style={{ fontWeight: 600 }}>
+                      {s.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
           <div
             style={{
               display: 'grid',

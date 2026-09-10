@@ -19,6 +19,7 @@ import { OrdersService, OrdersModule } from '../orders/orders.module';
 import { EventBus } from '../extensions/event-bus';
 import { ExtensionsModule } from '../extensions/extensions.module';
 import { decryptSecret, encryptSecret, telegramApi } from './telegram-crypto';
+import { PERMISSIONS } from '../auth/rbac';
 
 @Injectable()
 export class TelegramBotService implements OnModuleInit {
@@ -163,10 +164,10 @@ export class TelegramBotService implements OnModuleInit {
         where: { id: store.id },
         data: { telegramAdminChatId: chatId },
       });
-      return { ok: true, reply: 'Admin chat bound' };
+      return this.replyAndReturn(store.workspaceId, chatId, 'Admin chat bound');
     }
 
-    if (text.startsWith('/start')) {
+    if (text.startsWith('/start') || text.startsWith('/menu') || text === '/help') {
       const payload = text.replace(/^\/start\s*/, '').trim();
       if (payload.startsWith('link_')) {
         const token = payload.slice('link_'.length);
@@ -176,28 +177,93 @@ export class TelegramBotService implements OnModuleInit {
             where: { id: link.id },
             data: { chatId, enabled: true },
           });
-          return { ok: true, reply: 'Seller Telegram linked for order notifications.' };
+          return this.replyAndReturn(
+            store.workspaceId,
+            chatId,
+            'Seller Telegram linked for order notifications.',
+          );
         }
       }
-      return {
-        ok: true,
-        reply: store.telegramWelcomeText || `Welcome to ${store.title}`,
-        miniAppHint: `/shop/${store.slug}?tg=1`,
-      };
+      const welcome =
+        store.telegramWelcomeText ||
+        `Welcome to ${store.title}\n\nCommands:\n/products — browse catalog\n/categories — categories\n/help — this menu`;
+      return this.replyAndReturn(store.workspaceId, chatId, welcome);
+    }
+
+    if (text.startsWith('/products') || text.startsWith('/catalog')) {
+      const products = await this.prisma.product.findMany({
+        where: { workspaceId: store.workspaceId, visible: true, status: 'active' },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+        take: 12,
+      });
+      if (!products.length) {
+        return this.replyAndReturn(store.workspaceId, chatId, 'No products available right now.');
+      }
+      const lines = products.map(
+        (p, i) =>
+          `${i + 1}. ${p.name} — $${Number(p.priceUsd).toFixed(2)}\n   Buy: /buy_${p.id.slice(0, 8)}`,
+      );
+      return this.replyAndReturn(
+        store.workspaceId,
+        chatId,
+        `Catalog\n\n${lines.join('\n\n')}\n\nOpen web: /shop/${store.slug}`,
+      );
+    }
+
+    if (text.startsWith('/categories')) {
+      const cats = await this.prisma.category.findMany({
+        where: { workspaceId: store.workspaceId, visible: true, enabled: true },
+        orderBy: { sortOrder: 'asc' },
+        take: 20,
+      });
+      const msg = cats.length
+        ? cats.map((c) => `• ${c.name}`).join('\n')
+        : 'No categories yet.';
+      return this.replyAndReturn(store.workspaceId, chatId, msg);
+    }
+
+    if (text.startsWith('/buy_')) {
+      const prefix = text.slice('/buy_'.length).trim();
+      const product = await this.prisma.product.findFirst({
+        where: {
+          workspaceId: store.workspaceId,
+          visible: true,
+          id: { startsWith: prefix },
+        },
+      });
+      if (!product) {
+        return this.replyAndReturn(store.workspaceId, chatId, 'Product not found. Try /products');
+      }
+      return this.replyAndReturn(
+        store.workspaceId,
+        chatId,
+        `${product.name}\n$${Number(product.priceUsd).toFixed(2)}\n\nComplete checkout on the web store:\n/shop/${store.slug}/checkout?product=${product.id}`,
+      );
     }
 
     if (callback?.data?.startsWith('approve:')) {
       const orderId = callback.data.slice('approve:'.length);
       await this.orders.approve('telegram', store.workspaceId, orderId);
-      return { ok: true, reply: `Approved ${orderId}` };
+      return this.replyAndReturn(store.workspaceId, chatId, `Approved ${orderId}`);
     }
     if (callback?.data?.startsWith('reject:')) {
       const orderId = callback.data.slice('reject:'.length);
       await this.orders.reject('telegram', store.workspaceId, orderId, 'Rejected via Telegram');
-      return { ok: true, reply: `Rejected ${orderId}` };
+      return this.replyAndReturn(store.workspaceId, chatId, `Rejected ${orderId}`);
     }
 
     return { ok: true };
+  }
+
+  private async replyAndReturn(workspaceId: string, chatId: string, text: string) {
+    if (chatId) {
+      try {
+        await this.sendMessage(workspaceId, chatId, text);
+      } catch {
+        // still return payload for debugging
+      }
+    }
+    return { ok: true, reply: text };
   }
 
   async broadcast(
@@ -205,7 +271,7 @@ export class TelegramBotService implements OnModuleInit {
     workspaceId: string,
     body: { text: string; audience: 'all' | 'with_service' | 'without_service' },
   ) {
-    await this.access.requireMember(userId, workspaceId);
+    await this.access.requireMember(userId, workspaceId, PERMISSIONS.TELEGRAM_MANAGE);
     const customers = await this.prisma.customer.findMany({
       where: { workspaceId, telegramUserId: { not: null } },
       include: { entitlements: true },
@@ -222,12 +288,25 @@ export class TelegramBotService implements OnModuleInit {
         (c) => !c.entitlements.some((e) => e.enable && (!e.expiresAt || e.expiresAt.getTime() > now)),
       );
     }
+    let sent = 0;
+    let failed = 0;
+    for (const c of recipients) {
+      const chatId = String(c.telegramUserId || '');
+      if (!chatId) continue;
+      try {
+        await this.sendMessage(workspaceId, chatId, body.text);
+        sent += 1;
+      } catch {
+        failed += 1;
+      }
+    }
     return {
       ok: true,
       audience: body.audience,
       recipientCount: recipients.length,
+      sent,
+      failed,
       preview: body.text.slice(0, 200),
-      note: 'P0 records broadcast intent; actual Telegram send uses bot token at runtime',
     };
   }
 }

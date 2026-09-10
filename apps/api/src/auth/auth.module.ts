@@ -26,6 +26,8 @@ import { EventBus } from '../extensions/event-bus';
 import { HookBus } from '../extensions/hook-bus';
 import { MailerModule, MailerService } from '../mailer/mailer.module';
 import { AuditService } from './audit.service';
+import { AuthorizationService } from './authorization.service';
+import { FeatureFlagsService } from './feature-flags.service';
 import { RateLimitService } from './rate-limit.service';
 import { permissionsForRole } from './rbac';
 
@@ -863,8 +865,8 @@ export class AuthController {
     }),
     MailerModule,
   ],
-  providers: [AuthService, JwtStrategy, AuditService, RateLimitService],
+  providers: [AuthService, JwtStrategy, AuditService, AuthorizationService, FeatureFlagsService, RateLimitService],
   controllers: [AuthController],
-  exports: [AuthService, JwtModule, AuditService, RateLimitService],
+  exports: [AuthService, JwtModule, AuditService, AuthorizationService, FeatureFlagsService, RateLimitService],
 })
 export class AuthModule {}

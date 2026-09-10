@@ -21,7 +21,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ExtensionHost } from '../extensions/extension-host';
 import { EventBus } from '../extensions/event-bus';
 import { resolveStoreTheme } from '../theme/resolve-helpers';
-import { assertPermission, type Permission, PERMISSIONS } from '../auth/rbac';
+import { assertPermission, can, type Permission, PERMISSIONS } from '../auth/rbac';
 
 @Injectable()
 export class WorkspaceGuardService {
@@ -39,7 +39,17 @@ export class WorkspaceGuardService {
     }
 
     if (user.role === 'super_admin') {
-      if (permission) assertPermission(Role.super_admin, permission);
+      if (
+        permission &&
+        !can({
+          role: Role.super_admin,
+          permission,
+          scope: { kind: 'store', workspaceId },
+          actingWorkspaceId: workspaceId,
+        })
+      ) {
+        assertPermission(Role.super_admin, permission);
+      }
       return {
         id: 'platform',
         workspaceId,
@@ -52,7 +62,16 @@ export class WorkspaceGuardService {
       where: { workspaceId_userId: { workspaceId, userId } },
     });
     if (!m) throw new NotFoundException('Workspace not found');
-    if (permission) assertPermission(m.role, permission);
+    if (
+      permission &&
+      !can({
+        role: m.role,
+        permission,
+        scope: { kind: 'store', workspaceId },
+      })
+    ) {
+      assertPermission(m.role, permission);
+    }
     return m;
   }
 }
@@ -126,12 +145,42 @@ export class CatalogService {
     const availableBalance = gross - commission;
     const pendingBalance = pendingAgg._sum.amount || 0;
 
+    const branding = (store?.branding || {}) as Record<string, unknown>;
+    const logoUrl = String(branding.logoUrl || '');
+    const themePublished = Boolean(store?.themePublishedAt);
+    const paymentEnabled = await this.prisma.workspaceExtension.count({
+      where: { workspaceId, enabled: true, extension: { type: 'payment_gateway' } },
+    });
+    const domainActive = await this.prisma.storeDomain.count({
+      where: { workspaceId, status: 'active' },
+    });
+    const launch = {
+      logo: Boolean(logoUrl),
+      theme: themePublished || Boolean(store?.themeId),
+      payment: paymentEnabled > 0,
+      product: products > 0,
+      telegram: Boolean(store?.telegramBotEnabled && store?.telegramBotTokenEnc),
+      domain: domainActive > 0,
+      published: Boolean(store?.enabled),
+    };
+    const requiredDone = launch.logo && launch.theme && launch.payment && launch.product && launch.published;
+    const launchProgress = {
+      ...launch,
+      optionalTelegram: launch.telegram,
+      optionalDomain: launch.domain,
+      ready: requiredDone,
+      stepsComplete: [launch.logo, launch.theme, launch.payment, launch.product, launch.published].filter(Boolean)
+        .length,
+      stepsTotal: 5,
+    };
+
     return {
       products,
       orders,
       customers,
       revenue: gross,
       slug: store?.slug,
+      launch: launchProgress,
       wallet: {
         availableBalance,
         pendingBalance,
@@ -383,6 +432,25 @@ export class CatalogService {
     return this.catalogPayload(store);
   }
 
+  /** Resolve tenant by custom domain Host header (active domains only). */
+  async publicCatalogByHost(hostnameRaw: string) {
+    const hostname = String(hostnameRaw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/:\d+$/, '')
+      .replace(/\.$/, '');
+    if (!hostname) throw new NotFoundException('Store not found');
+    const domain = await this.prisma.storeDomain.findFirst({
+      where: { hostname, status: 'active' },
+    });
+    if (!domain) throw new NotFoundException('Store not found');
+    const store = await this.prisma.storeProfile.findUnique({
+      where: { workspaceId: domain.workspaceId },
+    });
+    if (!store?.enabled) throw new NotFoundException('Store not found');
+    return this.catalogPayload(store);
+  }
+
   /** Primary shop for domain root when STORE_SLUG is empty. */
   async publicPrimaryCatalog() {
     const store = await this.prisma.storeProfile.findFirst({
@@ -629,8 +697,26 @@ export class CatalogPublicController {
   constructor(private readonly catalog: CatalogService) {}
 
   @Get()
-  getPrimaryCatalog() {
+  getPrimaryCatalog(@Req() req: { headers?: Record<string, string | string[] | undefined> }) {
+    const hostRaw = req.headers?.['x-forwarded-host'] || req.headers?.host || '';
+    const host = String(Array.isArray(hostRaw) ? hostRaw[0] : hostRaw)
+      .split(',')[0]
+      .trim()
+      .toLowerCase()
+      .replace(/:\d+$/, '');
+    const platformHost = String(process.env.DOMAIN || '')
+      .toLowerCase()
+      .replace(/:\d+$/, '');
+    if (host && platformHost && host !== platformHost && !host.endsWith(`.${platformHost}`)) {
+      return this.catalog.publicCatalogByHost(host).catch(() => this.catalog.publicPrimaryCatalog());
+    }
     return this.catalog.publicPrimaryCatalog();
+  }
+
+  @Get('by-host')
+  byHost(@Query('host') host?: string, @Req() req?: { headers?: Record<string, string | string[] | undefined> }) {
+    const hostRaw = host || req?.headers?.['x-forwarded-host'] || req?.headers?.host || '';
+    return this.catalog.publicCatalogByHost(String(Array.isArray(hostRaw) ? hostRaw[0] : hostRaw));
   }
 
   @Get(':slug')

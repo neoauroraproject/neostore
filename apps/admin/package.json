@@ -8,6 +8,7 @@
     "start": "next start -p 4101"
   },
   "dependencies": {
+    "@neostore/i18n": "file:../../packages/i18n",
     "@neostore/theme": "file:../../packages/theme",
     "@neostore/ui": "file:../../packages/ui",
     "next": "^15.1.0",

@@ -14,6 +14,8 @@
     "seed": "node prisma/seed.cjs"
   },
   "dependencies": {
+    "@neostore/permissions": "file:../../packages/permissions",
+    "@neostore/i18n": "file:../../packages/i18n",
     "@neostore/sdk": "file:../../packages/sdk",
     "@neostore/theme": "file:../../packages/theme",
     "@nestjs/common": "^10.4.15",

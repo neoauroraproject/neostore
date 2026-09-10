@@ -21,6 +21,8 @@ import {
   saveContext,
 } from '../lib/session';
 import { requireWorkspace } from '../lib/api';
+import { useI18n } from '../lib/i18n';
+import type { Locale } from '@neostore/i18n';
 
 function sellerGroups(base: string): NavGroup[] {
   return [
@@ -54,7 +56,10 @@ function sellerGroups(base: string): NavGroup[] {
     {
       id: 'store',
       label: 'Store',
-      items: [{ href: `${base}/theme`, label: 'Theme', icon: 'palette' }],
+      items: [
+        { href: `${base}/theme`, label: 'Theme', icon: 'palette' },
+        { href: `${base}/domains`, label: 'Domain', icon: 'external' },
+      ],
     },
     {
       id: 'support',
@@ -96,6 +101,7 @@ export function SellerShell({
   const [context, setContext] = useState<ActiveContext>({ kind: 'seller', workspaceId });
   const [ready, setReady] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const { locale, setLocale, t } = useI18n();
 
   useEffect(() => {
     const s = loadSession();
@@ -229,6 +235,24 @@ export function SellerShell({
       >
         <strong style={{ fontFamily: 'var(--ns-font-display)', letterSpacing: '-0.03em' }}>{workspaceName}</strong>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600 }}>
+            <span style={{ color: 'var(--ns-muted)' }}>{t('common.language')}</span>
+            <select
+              value={locale}
+              onChange={(e) => setLocale(e.target.value as Locale)}
+              style={{
+                height: 32,
+                borderRadius: 8,
+                border: '1px solid var(--ns-border)',
+                paddingInline: 8,
+                background: 'var(--ns-surface)',
+              }}
+            >
+              <option value="en">English</option>
+              <option value="fa">فارسی</option>
+              <option value="ar">العربية</option>
+            </select>
+          </label>
           <RoleSwitcher session={session} context={context} onChange={onContext} />
           <Button variant="secondary" size="sm" onClick={logout}>
             Sign out

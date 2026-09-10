@@ -14,6 +14,8 @@ import { AuthGuard } from '@nestjs/passport';
 import { PrismaService } from '../prisma/prisma.service';
 import { MailerModule, MailerService, type SmtpConfig } from '../mailer/mailer.module';
 import { UpdatesService } from './updates.service';
+import { AuthModule } from '../auth/auth.module';
+import { FeatureFlagsService } from '../auth/feature-flags.service';
 
 export type PlatformValue = {
   cryptoAssets?: Array<{
@@ -32,6 +34,7 @@ export type PlatformValue = {
     enabledForSellers?: boolean;
   };
   smtp?: SmtpConfig;
+  featureFlags?: Record<string, boolean>;
   lastUpdateCheck?: {
     at?: string;
     latestTag?: string;
@@ -114,12 +117,28 @@ export class PlatformController {
     private readonly platform: PlatformService,
     private readonly mailer: MailerService,
     private readonly updates: UpdatesService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   @Get('settings')
   async get(@Req() req: { user: { id: string } }) {
     await this.platform.requireSuper(req.user.id);
     return this.platform.publicView(await this.platform.get());
+  }
+
+  @Get('feature-flags')
+  async getFeatureFlags(@Req() req: { user: { id: string } }) {
+    await this.platform.requireSuper(req.user.id);
+    return this.flags.globalFlags();
+  }
+
+  @Patch('feature-flags')
+  async patchFeatureFlags(
+    @Req() req: { user: { id: string } },
+    @Body() body: Record<string, boolean>,
+  ) {
+    await this.platform.requireSuper(req.user.id);
+    return this.flags.setGlobalFlags(body as any);
   }
 
   @Patch('settings')
@@ -153,7 +172,7 @@ export class PlatformController {
 }
 
 @Module({
-  imports: [MailerModule],
+  imports: [MailerModule, AuthModule],
   providers: [PlatformService, UpdatesService],
   controllers: [PlatformController],
   exports: [PlatformService, UpdatesService],

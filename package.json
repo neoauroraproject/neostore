@@ -1,6 +1,6 @@
 {
   "name": "neostore",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "private": true,
   "description": "NeoStore — self-hosted marketplace platform",
   "workspaces": [

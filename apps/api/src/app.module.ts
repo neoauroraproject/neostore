@@ -20,6 +20,7 @@ import { ThemeModule } from './theme/theme.module';
 import { HealthModule } from './health/health.module';
 import { ObservabilityModule } from './observability/observability.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { DomainsModule } from './domains/domains.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     ThemeModule,
     HealthModule,
     NotificationsModule,
+    DomainsModule,
   ],
 })
 export class AppModule {}
