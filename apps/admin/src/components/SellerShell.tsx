@@ -76,6 +76,7 @@ function sellerGroups(base: string): NavGroup[] {
       label: 'Setup',
       items: [
         { href: `${base}/settings`, label: 'Settings', icon: 'settings' },
+        { href: `${base}/developer`, label: 'Developer', icon: 'layers' },
         { href: `${base}/extensions`, label: 'Payments & add-ons', icon: 'layers' },
       ],
     },

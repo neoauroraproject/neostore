@@ -10,6 +10,7 @@ const METHOD_TO_GATEWAY: Record<string, string> = {
   manual_crypto: 'neostore.payment.manual_crypto',
   cryptomus: 'neostore.payment.cryptomus',
   nowpayments: 'neostore.payment.nowpayments',
+  telegram_stars: 'neostore.payment.telegram_stars',
   balance: '',
   wallet_balance: '',
 };

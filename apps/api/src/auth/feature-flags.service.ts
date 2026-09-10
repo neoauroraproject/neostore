@@ -1,14 +1,20 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, Optional, forwardRef } from '@nestjs/common';
 import {
   DEFAULT_FEATURE_FLAGS,
   FEATURE_FLAGS,
   type FeatureFlag,
 } from '@neostore/permissions';
+import { PlansService } from '../billing/plans.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class FeatureFlagsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(forwardRef(() => PlansService))
+    private readonly plans?: PlansService,
+  ) {}
 
   private async platformValue(): Promise<Record<string, unknown>> {
     const row = await this.prisma.platformSettings.findUnique({ where: { id: 'default' } });
@@ -38,8 +44,7 @@ export class FeatureFlagsService {
   }
 
   /**
-   * Order: global kill-switch → tenant override → default.
-   * Plan entitlements hook lands with SaaS plans (Phase 9).
+   * Order: global kill-switch → tenant override → plan entitlement → global default.
    */
   async hasFeature(flag: FeatureFlag, opts?: { workspaceId?: string }): Promise<boolean> {
     const global = await this.globalFlags();
@@ -53,9 +58,17 @@ export class FeatureFlagsService {
       const branding = (store?.branding || {}) as Record<string, unknown>;
       const tenantFlags = (branding.featureFlags || {}) as Partial<Record<FeatureFlag, boolean>>;
       if (typeof tenantFlags[flag] === 'boolean') return tenantFlags[flag]!;
+
+      if (this.plans) {
+        const entitled = await this.plans.hasPlanFeature(opts.workspaceId, flag);
+        // Plan may explicitly grant; free plan defaults leave unset features to global.
+        const entitlements = await this.plans.getWorkspaceEntitlements(opts.workspaceId);
+        if (Object.prototype.hasOwnProperty.call(entitlements.features, flag)) {
+          return entitled;
+        }
+      }
     }
 
-    // After tenant override, feature is on if global default is true
     return Boolean(global[flag]);
   }
 

@@ -4,6 +4,7 @@ import { manualBankPayment } from './payment-manual-bank';
 import { manualCryptoPayment } from './payment-manual-crypto';
 import { cryptomusPayment } from './payment-cryptomus';
 import { nowpaymentsPayment } from './payment-nowpayments';
+import { telegramStarsPayment } from './payment-telegram-stars';
 import { manualDelivery } from './delivery-manual';
 import { entitlementCodeDelivery } from './delivery-entitlement-code';
 import { marketplaceTheme } from './theme-marketplace';
@@ -218,6 +219,34 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
       },
     }),
     ext: nowpaymentsPayment,
+  },
+  {
+    manifest: m({
+      id: 'neostore.payment.telegram_stars',
+      name: 'Telegram Stars (Mode A)',
+      description:
+        'Platform-collected Stars checkout. Requires Business plan + platform Stars bot. Seller-collected payments stay Mode B.',
+      version: '0.1.0',
+      type: 'payment_gateway',
+      permissions: ['payment', 'settings'],
+      contributes: {
+        settings: [
+          {
+            key: 'enabled',
+            type: 'boolean',
+            label: 'Offer at checkout',
+            description: 'Only works when Mode A / telegram_stars feature is entitled on the store plan.',
+          },
+          {
+            key: 'botToken',
+            type: 'secret',
+            label: 'Stars bot token (platform)',
+            description: 'Usually set by the platform; leave empty to use TELEGRAM_STARS_BOT_TOKEN.',
+          },
+        ],
+      },
+    }),
+    ext: telegramStarsPayment,
   },
   {
     manifest: m({

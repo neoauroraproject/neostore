@@ -14,6 +14,8 @@ import {
   Query,
   Req,
   UseGuards,
+  forwardRef,
+  Inject,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { DeliveryMode, Role } from '@prisma/client';
@@ -22,6 +24,9 @@ import { ExtensionHost } from '../extensions/extension-host';
 import { EventBus } from '../extensions/event-bus';
 import { resolveStoreTheme } from '../theme/resolve-helpers';
 import { assertPermission, can, type Permission, PERMISSIONS } from '../auth/rbac';
+import { BillingModule } from '../billing/billing.module';
+import { PlansService } from '../billing/plans.service';
+import { ProductPolicyModule, ProductPolicyService } from '../policy/product-policy.module';
 
 @Injectable()
 export class WorkspaceGuardService {
@@ -83,6 +88,8 @@ export class CatalogService {
     private readonly host: ExtensionHost,
     private readonly events: EventBus,
     private readonly access: WorkspaceGuardService,
+    private readonly policy: ProductPolicyService,
+    @Inject(forwardRef(() => PlansService)) private readonly plans: PlansService,
   ) {}
 
   async dashboard(userId: string, workspaceId: string) {
@@ -216,6 +223,20 @@ export class CatalogService {
 
   async updateProfile(userId: string, workspaceId: string, data: Record<string, unknown>) {
     await this.access.requireMember(userId, workspaceId);
+    let branding = data.branding as object | undefined;
+    if (data.whiteLabel !== undefined) {
+      const current = await this.prisma.storeProfile.findUnique({
+        where: { workspaceId },
+        select: { branding: true },
+      });
+      const prev = (current?.branding || {}) as Record<string, unknown>;
+      const canWhiteLabel = await this.plans.hasPlanFeature(workspaceId, 'white_label');
+      branding = {
+        ...prev,
+        ...((data.branding as object) || {}),
+        whiteLabel: canWhiteLabel ? Boolean(data.whiteLabel) : false,
+      };
+    }
     return this.prisma.storeProfile.update({
       where: { workspaceId },
       data: {
@@ -230,7 +251,7 @@ export class CatalogService {
         telegramWelcomeText: data.telegramWelcomeText as string | undefined,
         telegramAdminChatId: data.telegramAdminChatId as string | undefined,
         homepageConfig: data.homepageConfig as object | undefined,
-        branding: data.branding as object | undefined,
+        branding,
         themeId: data.themeId as string | undefined,
         themeConfig: data.themeConfig as object | undefined,
         deliverySchedule: data.deliverySchedule as object | undefined,
@@ -334,6 +355,17 @@ export class CatalogService {
       typeExt.validateFields?.((body.typeFields as Record<string, unknown>) || {}) || { ok: true };
     if (!validation.ok) throw new BadRequestException(validation.errors?.join(', ') || 'Invalid fields');
 
+    const category = await this.prisma.category.findFirst({
+      where: { id: String(body.categoryId), workspaceId },
+    });
+    if (!category) throw new BadRequestException('category not found');
+
+    const decision = await this.policy.ensureAllowed({
+      name: String(body.name || ''),
+      type,
+      categoryName: category.name,
+    });
+
     const deliveryMode = (body.deliveryMode as DeliveryMode) || DeliveryMode.instant;
     const blueprint = await this.prisma.fulfillmentBlueprint.findFirst({
       where: { id: String(body.blueprintId), workspaceId },
@@ -356,6 +388,8 @@ export class CatalogService {
       });
     }
 
+    const status = decision.action === 'review' ? 'pending_review' : 'active';
+
     const product = await this.prisma.product.create({
       data: {
         workspaceId,
@@ -369,9 +403,10 @@ export class CatalogService {
         priceToman: body.priceToman != null ? Number(body.priceToman) : null,
         quotaUnits: BigInt(Number(body.quotaUnits || 0)),
         durationDays: Number(body.durationDays || 30),
+        status,
         badge: (body.badge as string) || null,
         featured: Boolean(body.featured),
-        visible: body.visible !== false,
+        visible: body.visible !== false && status === 'active',
         renewable: body.renewable !== false,
         stockUnlimited,
         stockCount,
@@ -384,13 +419,23 @@ export class CatalogService {
       },
     });
     await this.events.emit('ProductUpdated', { productId: product.id, workspaceId, action: 'create' });
-    return product;
+    return { ...product, policy: decision };
   }
 
   async updateProduct(userId: string, workspaceId: string, id: string, body: Record<string, unknown>) {
     await this.access.requireMember(userId, workspaceId, PERMISSIONS.CATALOG_MANAGE);
-    const existing = await this.prisma.product.findFirst({ where: { id, workspaceId } });
+    const existing = await this.prisma.product.findFirst({
+      where: { id, workspaceId },
+      include: { category: true },
+    });
     if (!existing) throw new NotFoundException('Product not found');
+    if (body.name != null || body.type != null) {
+      await this.policy.ensureAllowed({
+        name: String(body.name ?? existing.name),
+        type: String(body.type ?? existing.type),
+        categoryName: existing.category?.name,
+      });
+    }
     const product = await this.prisma.product.update({
       where: { id },
       data: {
@@ -497,6 +542,10 @@ export class CatalogService {
       ...((store.themeConfig || {}) as object),
     };
     const theme = resolveStoreTheme(store, 'published');
+    const branding = (store.branding || {}) as Record<string, unknown>;
+    const whiteLabel =
+      Boolean(branding.whiteLabel) &&
+      (await this.plans.hasPlanFeature(store.workspaceId, 'white_label'));
     return {
       store: {
         title: store.title,
@@ -505,7 +554,9 @@ export class CatalogService {
         defaultCurrency: store.defaultCurrency,
         paymentConfig: store.paymentConfig,
         homepageConfig,
-        branding: store.branding ?? {},
+        branding: { ...branding, whiteLabel },
+        whiteLabel,
+        poweredByNeoStore: !whiteLabel,
         themeId: store.themeId || 'neostore.theme.marketplace',
         theme: {
           id: theme.id,
@@ -542,6 +593,7 @@ export class CatalogService {
       manual_crypto: 'neostore.payment.manual_crypto',
       cryptomus: 'neostore.payment.cryptomus',
       nowpayments: 'neostore.payment.nowpayments',
+      telegram_stars: 'neostore.payment.telegram_stars',
     };
     return this.host.listEnabledPayments(workspaceId).map((g) => {
       const id = g.id;
@@ -726,6 +778,7 @@ export class CatalogPublicController {
 }
 
 @Module({
+  imports: [ProductPolicyModule, forwardRef(() => BillingModule)],
   providers: [CatalogService, WorkspaceGuardService],
   controllers: [CatalogAdminController, CatalogPublicController],
   exports: [CatalogService, WorkspaceGuardService],

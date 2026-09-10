@@ -291,12 +291,15 @@ export function ShopHomeView({
                 <strong style={{ color: 'var(--ns-ink)' }}>{store.title}</strong>
                 <p style={{ margin: '6px 0 0' }}>{String(footer.text || brand.tagline || '')}</p>
               </div>
-              <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
                 {(Array.isArray(footer.links) ? (footer.links as { label: string; href: string }[]) : []).map((l) => (
                   <Link key={`${l.label}-${l.href}`} href={l.href} style={{ color: 'var(--ns-accent)', fontWeight: 600 }}>
                     {l.label}
                   </Link>
                 ))}
+                {(store as { poweredByNeoStore?: boolean }).poweredByNeoStore !== false ? (
+                  <span style={{ opacity: 0.75 }}>Powered by NeoStore</span>
+                ) : null}
               </div>
             </div>
           </footer>

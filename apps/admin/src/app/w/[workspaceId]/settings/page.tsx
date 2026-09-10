@@ -29,7 +29,10 @@ export default function SettingsPage() {
     telegramWelcomeText: '',
     telegramAdminChatId: '',
     telegramBotEnabled: false,
+    whiteLabel: false,
   });
+  const [planCode, setPlanCode] = useState('free');
+  const [canWhiteLabel, setCanWhiteLabel] = useState(false);
   const [schedule, setSchedule] = useState({ timezone: 'UTC', hours: 'Mon–Fri 09:00–18:00', note: '' });
   const [botToken, setBotToken] = useState('');
   const [broadcast, setBroadcast] = useState('');
@@ -37,8 +40,12 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!session?.token) return;
-    api<any>(workspacePath(workspaceId, '/profile'), { token: session.token })
-      .then((p) => {
+    Promise.all([
+      api<any>(workspacePath(workspaceId, '/profile'), { token: session.token }),
+      api<any>(workspacePath(workspaceId, '/billing/plan'), { token: session.token }).catch(() => null),
+    ])
+      .then(([p, plan]) => {
+        const branding = (p.branding || {}) as { whiteLabel?: boolean };
         setProfile({
           title: p.title || '',
           description: p.description || '',
@@ -49,6 +56,7 @@ export default function SettingsPage() {
           telegramWelcomeText: p.telegramWelcomeText || '',
           telegramAdminChatId: p.telegramAdminChatId || '',
           telegramBotEnabled: Boolean(p.telegramBotEnabled),
+          whiteLabel: Boolean(branding.whiteLabel),
         });
         const ds = (p.deliverySchedule || {}) as any;
         setSchedule({
@@ -56,6 +64,10 @@ export default function SettingsPage() {
           hours: ds.hours || 'Mon–Fri 09:00–18:00',
           note: ds.note || '',
         });
+        if (plan) {
+          setPlanCode(plan.planCode || 'free');
+          setCanWhiteLabel(Boolean(plan.features?.white_label));
+        }
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
@@ -74,6 +86,7 @@ export default function SettingsPage() {
         body: JSON.stringify({
           ...profile,
           deliverySchedule: schedule,
+          whiteLabel: profile.whiteLabel,
         }),
       });
       setOk('Store profile saved.');
@@ -193,6 +206,20 @@ export default function SettingsPage() {
                   onChange={(e) => setProfile({ ...profile, enabled: e.target.checked })}
                 />
                 Store enabled
+              </label>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
+                <input
+                  type="checkbox"
+                  checked={profile.whiteLabel}
+                  disabled={!canWhiteLabel}
+                  onChange={(e) => setProfile({ ...profile, whiteLabel: e.target.checked })}
+                />
+                Hide NeoStore branding (white-label)
+                {!canWhiteLabel ? (
+                  <span style={{ color: 'var(--ns-muted)', fontWeight: 400 }}>
+                    — requires Pro+ (current: {planCode})
+                  </span>
+                ) : null}
               </label>
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
                 <input

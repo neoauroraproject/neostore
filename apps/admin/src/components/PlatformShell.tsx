@@ -50,6 +50,8 @@ function platformGroups(): NavGroup[] {
       label: 'System',
       items: [
         { href: '/platform/updates', label: 'Updates', icon: 'refresh' },
+        { href: '/platform/billing', label: 'Plans', icon: 'wallet' },
+        { href: '/platform/product-policy', label: 'Product policy', icon: 'shield' },
         { href: '/platform/security', label: 'Audit', icon: 'lock' },
         { href: '/platform/settings', label: 'Settings', icon: 'settings' },
       ],

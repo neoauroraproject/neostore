@@ -13,7 +13,9 @@ import {
   Req,
   UnauthorizedException,
   UseGuards,
+  forwardRef,
 } from '@nestjs/common';
+import { BillingModule } from '../billing/billing.module';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { AuthGuard } from '@nestjs/passport';
 import { PassportModule, PassportStrategy } from '@nestjs/passport';
@@ -864,6 +866,7 @@ export class AuthController {
       secret: process.env.JWT_SECRET || 'dev-secret-change-me',
     }),
     MailerModule,
+    forwardRef(() => BillingModule),
   ],
   providers: [AuthService, JwtStrategy, AuditService, AuthorizationService, FeatureFlagsService, RateLimitService],
   controllers: [AuthController],

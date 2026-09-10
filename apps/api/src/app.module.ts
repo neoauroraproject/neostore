@@ -21,6 +21,9 @@ import { HealthModule } from './health/health.module';
 import { ObservabilityModule } from './observability/observability.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { DomainsModule } from './domains/domains.module';
+import { BillingModule } from './billing/billing.module';
+import { DeveloperModule } from './developer/developer.module';
+import { ProductPolicyModule } from './policy/product-policy.module';
 
 @Module({
   imports: [
@@ -29,6 +32,9 @@ import { DomainsModule } from './domains/domains.module';
     PrismaModule,
     ExtensionsModule,
     AuthModule,
+    BillingModule,
+    DeveloperModule,
+    ProductPolicyModule,
     CatalogModule,
     OrdersModule,
     PortalModule,

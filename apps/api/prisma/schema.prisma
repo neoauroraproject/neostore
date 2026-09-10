@@ -198,6 +198,9 @@ model Workspace {
   sellerApplication  SellerApplication?
   settlements        SellerSettlement[]
   domains            StoreDomain[]
+  subscription       WorkspaceSubscription?
+  apiKeys            ApiKey[]
+  webhookEndpoints   WebhookEndpoint[]
 }
 
 model WorkspaceMember {
@@ -642,4 +645,109 @@ model SellerTelegramLink {
   updatedAt   DateTime @updatedAt
 
   @@unique([workspaceId, chatId])
+}
+
+enum SubscriptionStatus {
+  trial
+  active
+  past_due
+  cancelled
+  expired
+}
+
+model Plan {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  priceMonthly Float   @default(0)
+  priceYearly  Float   @default(0)
+  features    Json     @default("{}")
+  limits      Json     @default("{}")
+  sortOrder   Int      @default(0)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  subscriptions WorkspaceSubscription[]
+}
+
+model WorkspaceSubscription {
+  id               String             @id @default(uuid())
+  workspaceId      String             @unique
+  planId           String
+  status           SubscriptionStatus @default(active)
+  billingInterval  String             @default("monthly")
+  currentPeriodEnd DateTime?
+  trialEndsAt      DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  workspace        Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  plan             Plan               @relation(fields: [planId], references: [id])
+}
+
+model ApiKey {
+  id          String    @id @default(uuid())
+  workspaceId String
+  name        String
+  keyPrefix   String
+  keyHash     String    @unique
+  scopes      Json      @default("[]")
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, revokedAt])
+}
+
+model WebhookEndpoint {
+  id          String   @id @default(uuid())
+  workspaceId String
+  url         String
+  secretEnc   String?
+  events      Json     @default("[]")
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  deliveries  WebhookDelivery[]
+
+  @@index([workspaceId, enabled])
+}
+
+model WebhookDelivery {
+  id         String   @id @default(uuid())
+  endpointId String
+  event      String
+  payload    Json
+  statusCode Int?
+  success    Boolean  @default(false)
+  error      String?
+  attempts   Int      @default(1)
+  createdAt  DateTime @default(now())
+  endpoint   WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@index([endpointId, createdAt])
+}
+
+enum PolicyAction {
+  allow
+  review
+  block
+}
+
+model ProductPolicyRule {
+  id          String       @id @default(uuid())
+  name        String
+  priority    Int          @default(100)
+  enabled     Boolean      @default(true)
+  matchType   String?
+  matchCategoryContains String?
+  matchNameContains     String?
+  action      PolicyAction @default(allow)
+  reason      String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 }
