@@ -2,20 +2,22 @@
 
 import { useEffect } from 'react';
 
-declare global {
-  interface Window {
-    Telegram?: { WebApp?: { ready?: () => void } };
-  }
-}
-
-/** Signals Telegram when the storefront runs inside a real Mini App WebView. */
+/** Lightweight ready() for non-/tma pages; Mini App shell does full bootstrap. */
 export function TelegramReady() {
   useEffect(() => {
-    try {
-      window.Telegram?.WebApp?.ready?.();
-    } catch {
-      /* ignore */
-    }
+    if (document.querySelector('script[data-telegram-web-app]')) return;
+    const s = document.createElement('script');
+    s.src = 'https://telegram.org/js/telegram-web-app.js';
+    s.async = true;
+    s.dataset.telegramWebApp = '1';
+    s.onload = () => {
+      try {
+        window.Telegram?.WebApp?.ready?.();
+      } catch {
+        /* ignore */
+      }
+    };
+    document.head.appendChild(s);
   }, []);
   return null;
 }

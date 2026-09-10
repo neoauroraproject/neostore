@@ -397,7 +397,23 @@ export class PortalService {
   async telegramSession(slug: string, initData: string) {
     const store = await this.prisma.storeProfile.findUnique({ where: { slug } });
     if (!store) throw new NotFoundException('Store not found');
-    const verified = this.auth.verifyTelegramWebApp(initData);
+    const { decryptSecret } = await import('../telegram/telegram-crypto');
+    const workspaceToken = decryptSecret(store.telegramBotTokenEnc);
+    let verified: {
+      id: number | string;
+      username?: string;
+      first_name?: string;
+      last_name?: string;
+    };
+    try {
+      verified = this.auth.verifyTelegramWebApp(initData, workspaceToken || undefined);
+    } catch (err) {
+      if (workspaceToken && process.env.TELEGRAM_BOT_TOKEN) {
+        verified = this.auth.verifyTelegramWebApp(initData);
+      } else {
+        throw err;
+      }
+    }
     const telegramId = String(verified.id);
     const username = verified.username || '';
     const name = [verified.first_name, verified.last_name].filter(Boolean).join(' ');
@@ -415,6 +431,7 @@ export class PortalService {
           telegramUserId: telegramId,
           telegramUsername: username || null,
           telegram: username ? `@${username}` : null,
+          email: username ? `${username}@telegram.user` : `tg_${telegramId}@telegram.user`,
         },
       });
       await this.events.emit('CustomerRegistered', {

@@ -42,6 +42,15 @@ export class TelegramBotService implements OnModuleInit {
   ) {
     await this.access.requireMember(userId, workspaceId);
     const secret = body.botToken ? Buffer.from(body.botToken).toString('base64url').slice(0, 24) : undefined;
+    let botUsername: string | undefined;
+    if (body.botToken) {
+      try {
+        const me = (await telegramApi(body.botToken, 'getMe', {})) as { username?: string };
+        botUsername = me.username || undefined;
+      } catch {
+        /* ignore — token may still be valid for webhooks later */
+      }
+    }
     return this.prisma.storeProfile.update({
       where: { workspaceId },
       data: {
@@ -49,6 +58,7 @@ export class TelegramBotService implements OnModuleInit {
         telegramBotTokenEnc: body.botToken ? encryptSecret(body.botToken) : undefined,
         telegramWelcomeText: body.welcomeText,
         telegramAdminChatId: body.adminChatId,
+        ...(botUsername ? { telegramBotUsername: botUsername } : {}),
         ...(secret ? { telegramWebhookSecret: secret } : {}),
       },
     });
@@ -64,14 +74,68 @@ export class TelegramBotService implements OnModuleInit {
     return token;
   }
 
-  async sendMessage(workspaceId: string, chatId: string, text: string) {
+  private storefrontBase() {
+    return (
+      process.env.STOREFRONT_PUBLIC_URL ||
+      process.env.STOREFRONT_URL ||
+      process.env.PUBLIC_WEB_URL ||
+      process.env.PUBLIC_BASE_URL ||
+      ''
+    ).replace(/\/$/, '');
+  }
+
+  private miniAppUrl(slug: string, path = '') {
+    const base = this.storefrontBase();
+    const p = path.startsWith('/') ? path : path ? `/${path}` : '';
+    const url = `${base}/tma/${slug}${p}`;
+    return base ? url : `/tma/${slug}${p}`;
+  }
+
+  async sendMessage(
+    workspaceId: string,
+    chatId: string,
+    text: string,
+    replyMarkup?: Record<string, unknown>,
+  ) {
     const token = await this.botTokenForWorkspace(workspaceId);
     if (!token) throw new BadRequestException('Telegram bot token not configured');
     return telegramApi(token, 'sendMessage', {
       chat_id: chatId,
       text,
       disable_web_page_preview: true,
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     });
+  }
+
+  private async replyAndReturn(
+    workspaceId: string,
+    chatId: string,
+    text: string,
+    replyMarkup?: Record<string, unknown>,
+  ) {
+    if (chatId) {
+      try {
+        await this.sendMessage(workspaceId, chatId, text, replyMarkup);
+      } catch {
+        // still return payload for debugging
+      }
+    }
+    return { ok: true, reply: text };
+  }
+
+  async miniAppInfo(userId: string, workspaceId: string) {
+    await this.access.requireMember(userId, workspaceId);
+    const store = await this.prisma.storeProfile.findUniqueOrThrow({ where: { workspaceId } });
+    const url = this.miniAppUrl(store.slug);
+    return {
+      slug: store.slug,
+      miniAppUrl: url,
+      webStoreUrl: `${this.storefrontBase()}/${store.slug}`,
+      menuButtonHint:
+        'In BotFather → Bot Settings → Menu Button → set the Mini App URL above. Catalog in chat and on the website use the same products.',
+      botUsername: store.telegramBotUsername || null,
+      botEnabled: store.telegramBotEnabled,
+    };
   }
 
   async createSellerLink(userId: string, workspaceId: string) {
@@ -186,8 +250,12 @@ export class TelegramBotService implements OnModuleInit {
       }
       const welcome =
         store.telegramWelcomeText ||
-        `Welcome to ${store.title}\n\nCommands:\n/products — browse catalog\n/categories — categories\n/help — this menu`;
-      return this.replyAndReturn(store.workspaceId, chatId, welcome);
+        `Welcome to ${store.title}\n\nSame catalog as the website.\n\n/products — browse\n/categories — categories\nOr open the Mini App below.`;
+      return this.replyAndReturn(store.workspaceId, chatId, welcome, {
+        inline_keyboard: [
+          [{ text: 'Open shop', web_app: { url: this.miniAppUrl(store.slug) } }],
+        ],
+      });
     }
 
     if (text.startsWith('/products') || text.startsWith('/catalog')) {
@@ -201,12 +269,20 @@ export class TelegramBotService implements OnModuleInit {
       }
       const lines = products.map(
         (p, i) =>
-          `${i + 1}. ${p.name} — $${Number(p.priceUsd).toFixed(2)}\n   Buy: /buy_${p.id.slice(0, 8)}`,
+          `${i + 1}. ${p.name} — $${Number(p.priceUsd).toFixed(2)}\n   /buy_${p.id.slice(0, 8)}`,
       );
+      const rows = products.slice(0, 6).map((p) => [
+        {
+          text: p.name.slice(0, 32),
+          web_app: { url: this.miniAppUrl(store.slug, `/p/${p.id}`) },
+        },
+      ]);
+      rows.push([{ text: 'Open full shop', web_app: { url: this.miniAppUrl(store.slug) } }]);
       return this.replyAndReturn(
         store.workspaceId,
         chatId,
-        `Catalog\n\n${lines.join('\n\n')}\n\nOpen web: /shop/${store.slug}`,
+        `Catalog (same as website)\n\n${lines.join('\n\n')}`,
+        { inline_keyboard: rows },
       );
     }
 
@@ -219,7 +295,11 @@ export class TelegramBotService implements OnModuleInit {
       const msg = cats.length
         ? cats.map((c) => `• ${c.name}`).join('\n')
         : 'No categories yet.';
-      return this.replyAndReturn(store.workspaceId, chatId, msg);
+      return this.replyAndReturn(store.workspaceId, chatId, msg, {
+        inline_keyboard: [
+          [{ text: 'Browse in Mini App', web_app: { url: this.miniAppUrl(store.slug, '/browse') } }],
+        ],
+      });
     }
 
     if (text.startsWith('/buy_')) {
@@ -237,7 +317,23 @@ export class TelegramBotService implements OnModuleInit {
       return this.replyAndReturn(
         store.workspaceId,
         chatId,
-        `${product.name}\n$${Number(product.priceUsd).toFixed(2)}\n\nComplete checkout on the web store:\n/shop/${store.slug}/checkout?product=${product.id}`,
+        `${product.name}\n$${Number(product.priceUsd).toFixed(2)}\n\nOpen checkout in the Mini App (same product as the website).`,
+        {
+          inline_keyboard: [
+            [
+              {
+                text: 'Buy in Mini App',
+                web_app: { url: this.miniAppUrl(store.slug, `/checkout?product=${product.id}`) },
+              },
+            ],
+            [
+              {
+                text: 'View product',
+                web_app: { url: this.miniAppUrl(store.slug, `/p/${product.id}`) },
+              },
+            ],
+          ],
+        },
       );
     }
 
@@ -253,17 +349,6 @@ export class TelegramBotService implements OnModuleInit {
     }
 
     return { ok: true };
-  }
-
-  private async replyAndReturn(workspaceId: string, chatId: string, text: string) {
-    if (chatId) {
-      try {
-        await this.sendMessage(workspaceId, chatId, text);
-      } catch {
-        // still return payload for debugging
-      }
-    }
-    return { ok: true, reply: text };
   }
 
   async broadcast(
@@ -315,6 +400,11 @@ export class TelegramBotService implements OnModuleInit {
 @UseGuards(AuthGuard('jwt'))
 export class TelegramAdminController {
   constructor(private readonly tg: TelegramBotService) {}
+
+  @Get('mini-app')
+  miniApp(@Req() req: { user: { id: string } }, @Param('workspaceId') workspaceId: string) {
+    return this.tg.miniAppInfo(req.user.id, workspaceId);
+  }
 
   @Post()
   save(

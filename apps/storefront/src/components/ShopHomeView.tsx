@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Badge, Button, CatalogIcon, EmptyState, Icon } from '@neostore/ui';
 import { ProductCard } from './ProductCard';
 import { ShopChrome } from './ShopChrome';
+import { TelegramWebRedirect } from './TelegramWebRedirect';
 import { formatMoney, type PublicCatalog, type PublicProduct } from '../lib/catalog';
 import { asRec, themeRootStyle, type ThemePayload } from '../theme/apply';
 
@@ -102,6 +103,7 @@ export function ShopHomeView({
 
   return (
     <div style={themeRootStyle(theme)}>
+      <TelegramWebRedirect slug={store.slug} />
       <ShopChrome
         storeTitle={store.title}
         storeSlug={isPrimary ? '' : store.slug}

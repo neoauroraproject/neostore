@@ -38,13 +38,19 @@ export default function SettingsPage() {
   const [broadcast, setBroadcast] = useState('');
   const [deepLink, setDeepLink] = useState('');
 
+  const [deepLink, setDeepLink] = useState('');
+  const [miniAppUrl, setMiniAppUrl] = useState('');
+  const [webStoreUrl, setWebStoreUrl] = useState('');
+  const [menuHint, setMenuHint] = useState('');
+
   useEffect(() => {
     if (!session?.token) return;
     Promise.all([
       api<any>(workspacePath(workspaceId, '/profile'), { token: session.token }),
       api<any>(workspacePath(workspaceId, '/billing/plan'), { token: session.token }).catch(() => null),
+      api<any>(workspacePath(workspaceId, '/telegram/mini-app'), { token: session.token }).catch(() => null),
     ])
-      .then(([p, plan]) => {
+      .then(([p, plan, mini]) => {
         const branding = (p.branding || {}) as { whiteLabel?: boolean };
         setProfile({
           title: p.title || '',
@@ -67,6 +73,11 @@ export default function SettingsPage() {
         if (plan) {
           setPlanCode(plan.planCode || 'free');
           setCanWhiteLabel(Boolean(plan.features?.white_label));
+        }
+        if (mini) {
+          setMiniAppUrl(mini.miniAppUrl || '');
+          setWebStoreUrl(mini.webStoreUrl || '');
+          setMenuHint(mini.menuButtonHint || '');
         }
       })
       .catch((e) => setError(e.message))
@@ -260,6 +271,31 @@ export default function SettingsPage() {
           <Card padding={24}>
             <form onSubmit={saveTelegram} style={{ display: 'grid', gap: 12 }}>
               <strong>Telegram</strong>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--ns-muted)' }}>
+                Bot, Mini App, and website share the same products, prices, and orders. Only the UI shell differs.
+              </p>
+              {miniAppUrl ? (
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 12,
+                    border: '1px solid var(--ns-border)',
+                    background: 'var(--ns-surface-sunken)',
+                    display: 'grid',
+                    gap: 8,
+                    fontSize: 13,
+                  }}
+                >
+                  <strong>Mini App URL (BotFather Menu Button)</strong>
+                  <code style={{ wordBreak: 'break-all' }}>{miniAppUrl}</code>
+                  {webStoreUrl ? (
+                    <span style={{ color: 'var(--ns-muted)' }}>
+                      Web store: <code>{webStoreUrl}</code>
+                    </span>
+                  ) : null}
+                  {menuHint ? <span style={{ color: 'var(--ns-muted)' }}>{menuHint}</span> : null}
+                </div>
+              ) : null}
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
                 <input
                   type="checkbox"

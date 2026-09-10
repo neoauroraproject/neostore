@@ -523,8 +523,8 @@ export class AuthService {
     };
   }
 
-  verifyTelegramWebApp(initData: string) {
-    const botToken = process.env.TELEGRAM_BOT_TOKEN || '';
+  verifyTelegramWebApp(initData: string, botTokenOverride?: string) {
+    const botToken = botTokenOverride || process.env.TELEGRAM_BOT_TOKEN || '';
     if (!botToken) throw new BadRequestException('TELEGRAM_BOT_TOKEN not configured');
     const params = new URLSearchParams(initData);
     const hash = params.get('hash');
