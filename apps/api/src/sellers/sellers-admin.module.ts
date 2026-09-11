@@ -251,6 +251,7 @@ export class SellersAdminService {
         pending: finance.pending,
         settled: finance.settled,
         commissionRate: finance.commissionRate,
+        commissionOverride: finance.commissionOverride,
       },
     };
   }

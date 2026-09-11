@@ -27,6 +27,9 @@ import { assertPermission, can, type Permission, PERMISSIONS } from '../auth/rba
 import { BillingModule } from '../billing/billing.module';
 import { PlansService } from '../billing/plans.service';
 import { ProductPolicyModule, ProductPolicyService } from '../policy/product-policy.module';
+import { PlatformPaymentsService } from '../payments/platform-payments.service';
+import { PaymentsModule } from '../payments/payments.module';
+import { PLATFORM_CRYPTO_ID, PLATFORM_CRYPTO_METHOD } from '../payments/platform-payments.types';
 
 @Injectable()
 export class WorkspaceGuardService {
@@ -90,6 +93,7 @@ export class CatalogService {
     private readonly access: WorkspaceGuardService,
     private readonly policy: ProductPolicyService,
     @Inject(forwardRef(() => PlansService)) private readonly plans: PlansService,
+    @Inject(forwardRef(() => PlatformPaymentsService)) private readonly platformPayments: PlatformPaymentsService,
   ) {}
 
   async dashboard(userId: string, workspaceId: string) {
@@ -537,6 +541,7 @@ export class CatalogService {
       fxBase?: string;
       googleOAuth?: { enabledForCustomers?: boolean; clientId?: string };
     };
+    const checkoutMethods = await this.listCheckoutMethods(store.workspaceId);
     const homepageConfig = {
       ...((store.homepageConfig || {}) as object),
       ...((store.themeConfig || {}) as object),
@@ -581,21 +586,26 @@ export class CatalogService {
         quotaUnits: p.quotaUnits.toString(),
       })),
       productTypes: this.host.list('product_type'),
-      paymentGateways: this.host.listEnabledPayments(store.workspaceId),
-      checkoutMethods: this.listCheckoutMethods(store.workspaceId),
+      checkoutMethods,
+      paymentGateways: checkoutMethods.map((m) => ({
+        id: m.gatewayId,
+        name: m.name,
+        type: 'payment_gateway',
+      })),
     };
   }
 
-  /** Public checkout method list with payee details (no circular dep on PaymentOrchestrator). */
-  private listCheckoutMethods(workspaceId: string) {
+  /** Public checkout method list with payee details. */
+  private async listCheckoutMethods(workspaceId: string) {
     const methodToGateway: Record<string, string> = {
       manual_bank: 'neostore.payment.manual_bank',
       manual_crypto: 'neostore.payment.manual_crypto',
       cryptomus: 'neostore.payment.cryptomus',
       nowpayments: 'neostore.payment.nowpayments',
       telegram_stars: 'neostore.payment.telegram_stars',
+      platform_crypto: PLATFORM_CRYPTO_ID,
     };
-    return this.host.listEnabledPayments(workspaceId).map((g) => {
+    const methods = this.host.listEnabledPayments(workspaceId).map((g) => {
       const id = g.id;
       const method =
         Object.entries(methodToGateway).find(([, gid]) => gid === id)?.[0] ||
@@ -626,16 +636,21 @@ export class CatalogService {
           payee.accountName ||
           payee.walletAddress ||
           method === 'cryptomus' ||
-          method === 'nowpayments',
+          method === 'nowpayments' ||
+          method === PLATFORM_CRYPTO_METHOD,
       );
       return {
         method,
         gatewayId: id,
-        name: String(settings.displayName || method.replace(/_/g, ' ')),
+        name:
+          method === PLATFORM_CRYPTO_METHOD
+            ? 'Crypto checkout'
+            : String(settings.displayName || method.replace(/_/g, ' ')),
         payee,
         configured,
       };
     });
+    return this.platformPayments.decorateCheckoutMethods(workspaceId, methods);
   }
 }
 
@@ -778,7 +793,7 @@ export class CatalogPublicController {
 }
 
 @Module({
-  imports: [ProductPolicyModule, forwardRef(() => BillingModule)],
+  imports: [ProductPolicyModule, forwardRef(() => BillingModule), forwardRef(() => PaymentsModule)],
   providers: [CatalogService, WorkspaceGuardService],
   controllers: [CatalogAdminController, CatalogPublicController],
   exports: [CatalogService, WorkspaceGuardService],

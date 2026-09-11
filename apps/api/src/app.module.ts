@@ -22,6 +22,7 @@ import { ObservabilityModule } from './observability/observability.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { DomainsModule } from './domains/domains.module';
 import { BillingModule } from './billing/billing.module';
+import { PaymentsModule } from './payments/payments.module';
 import { DeveloperModule } from './developer/developer.module';
 import { ProductPolicyModule } from './policy/product-policy.module';
 
@@ -33,6 +34,7 @@ import { ProductPolicyModule } from './policy/product-policy.module';
     ExtensionsModule,
     AuthModule,
     BillingModule,
+    PaymentsModule,
     DeveloperModule,
     ProductPolicyModule,
     CatalogModule,

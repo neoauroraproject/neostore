@@ -5,6 +5,7 @@ import { manualCryptoPayment } from './payment-manual-crypto';
 import { cryptomusPayment } from './payment-cryptomus';
 import { nowpaymentsPayment } from './payment-nowpayments';
 import { telegramStarsPayment } from './payment-telegram-stars';
+import { platformCryptoPayment } from './payment-platform-crypto';
 import { manualDelivery } from './delivery-manual';
 import { entitlementCodeDelivery } from './delivery-entitlement-code';
 import { marketplaceTheme } from './theme-marketplace';
@@ -34,6 +35,35 @@ function m(
 export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext: AnyExtension }> = [
   {
     manifest: m({
+      id: 'neostore.payment.platform_crypto',
+      name: 'Neo Store Crypto',
+      description: 'Platform crypto checkout. Super Admin configures NOWPayments; this store only opts in.',
+      version: '0.1.0',
+      type: 'payment_gateway',
+      permissions: ['payment', 'settings'],
+      contributes: {
+        menus: [
+          {
+            location: 'admin.seller',
+            label: 'Neo Store Crypto',
+            href: '/w/:workspaceId/extensions/neostore.payment.platform_crypto',
+            order: 10,
+          },
+        ],
+        settings: [
+          {
+            key: 'enabled',
+            type: 'boolean',
+            label: 'Offer at checkout',
+            description: 'Turn on after the platform has configured crypto checkout.',
+          },
+        ],
+      },
+    }),
+    ext: platformCryptoPayment,
+  },
+  {
+    manifest: m({
       id: 'neostore.payment.manual_bank',
       name: 'Card-to-card / bank transfer',
       description: 'Show your bank or card details at checkout; you approve after the buyer sends a receipt.',
@@ -41,13 +71,15 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
       type: 'payment_gateway',
       permissions: ['payment', 'settings'],
       contributes: {
-        settings: [
+        menus: [
           {
-            key: 'enabled',
-            type: 'boolean',
-            label: 'Offer at checkout',
-            description: 'When off, this method is hidden even if other details are filled in.',
+            location: 'admin.seller',
+            label: 'Card-to-card',
+            href: '/w/:workspaceId/extensions/neostore.payment.manual_bank',
+            order: 40,
           },
+        ],
+        settings: [
           {
             key: 'displayName',
             type: 'string',
@@ -111,6 +143,20 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
       type: 'payment_gateway',
       permissions: ['payment', 'settings'],
       contributes: {
+        menus: [
+          {
+            location: 'admin.seller',
+            label: 'Manual crypto',
+            href: '/w/:workspaceId/extensions/neostore.payment.manual_crypto',
+            order: 41,
+          },
+          {
+            location: 'storefront.account',
+            label: 'Crypto wallet',
+            href: '/portal/financial',
+            order: 20,
+          },
+        ],
         settings: [
           {
             key: 'enabled',
@@ -172,6 +218,12 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
             href: '/w/:workspaceId/extensions/neostore.payment.cryptomus',
             order: 50,
           },
+          {
+            location: 'storefront.account',
+            label: 'Crypto checkout',
+            href: '/portal/financial',
+            order: 22,
+          },
         ],
         settings: [
           {
@@ -204,6 +256,12 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
             href: '/w/:workspaceId/extensions/neostore.payment.nowpayments',
             order: 51,
           },
+          {
+            location: 'storefront.account',
+            label: 'NOWPayments',
+            href: '/portal/financial',
+            order: 23,
+          },
         ],
         settings: [
           {
@@ -230,6 +288,20 @@ export const OFFICIAL_EXTENSION_PAIRS: Array<{ manifest: ExtensionManifest; ext:
       type: 'payment_gateway',
       permissions: ['payment', 'settings'],
       contributes: {
+        menus: [
+          {
+            location: 'admin.seller',
+            label: 'Telegram Stars',
+            href: '/w/:workspaceId/extensions/neostore.payment.telegram_stars',
+            order: 52,
+          },
+          {
+            location: 'admin.platform',
+            label: 'Stars (Mode A)',
+            href: '/platform/extensions',
+            order: 60,
+          },
+        ],
         settings: [
           {
             key: 'enabled',

@@ -112,6 +112,7 @@ export default function ExtensionSettingsPage() {
   const fields = ((ext?.contributes?.settings || []) as SettingField[]).filter((f) => f.key !== 'enabled');
   const isPayment = ext?.type === 'payment_gateway';
   const active = Boolean(ext?.workspaceEnabled);
+  const platformManaged = Boolean(ext?.platformManaged);
 
   return (
     <SellerShell workspaceId={workspaceId}>
@@ -143,9 +144,11 @@ export default function ExtensionSettingsPage() {
                   <Badge tone={active ? 'success' : 'warning'}>{active ? 'Active' : 'Off'}</Badge>
                 </div>
                 <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--ns-muted)' }}>
-                  {isPayment
-                    ? 'When active, buyers can choose this method at checkout (if details below are complete).'
-                    : 'Turn this add-on on or off for your store.'}
+                  {platformManaged
+                    ? 'Keys are set by Super Admin. Activate to offer Neo Store Crypto at checkout.'
+                    : isPayment
+                      ? 'When active, buyers can choose this method at checkout (if details below are complete).'
+                      : 'Turn this add-on on or off for your store.'}
                 </p>
               </div>
               <Button size="sm" disabled={busy} onClick={() => toggleActive(!active)}>
@@ -154,6 +157,13 @@ export default function ExtensionSettingsPage() {
             </div>
           </Card>
 
+          {platformManaged ? (
+            <Card padding={24}>
+              <p style={{ margin: 0, color: 'var(--ns-muted)', fontSize: 13 }}>
+                This checkout method is configured on the platform. There are no API keys to enter here.
+              </p>
+            </Card>
+          ) : (
           <Card padding={24}>
             <form onSubmit={save} style={{ display: 'grid', gap: 14 }}>
               <div style={{ fontWeight: 700, fontSize: 14 }}>
@@ -222,6 +232,7 @@ export default function ExtensionSettingsPage() {
               </Button>
             </form>
           </Card>
+          )}
         </div>
       ) : null}
     </SellerShell>

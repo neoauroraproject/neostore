@@ -24,6 +24,7 @@ const LABELS: Record<string, string> = {
   manual_crypto: 'Manual crypto',
   cryptomus: 'Cryptomus',
   nowpayments: 'NOWPayments',
+  platform_crypto: 'Crypto checkout',
 };
 
 function methodLabel(m: CheckoutMethod) {
@@ -221,6 +222,11 @@ export function CheckoutClient({
                 <a href={payUrl} style={{ color: 'var(--ns-accent)', fontWeight: 600 }}>
                   Open payment link
                 </a>
+              </p>
+            ) : null}
+            {result?.paymentIntent?.method === 'platform_crypto' || result?.order?.payment?.method === 'platform_crypto' ? (
+              <p style={{ margin: '0 0 12px', color: 'var(--ns-muted)', fontSize: 14 }}>
+                After you pay, this order waits for network confirmation. It is approved automatically — no receipt upload.
               </p>
             ) : null}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

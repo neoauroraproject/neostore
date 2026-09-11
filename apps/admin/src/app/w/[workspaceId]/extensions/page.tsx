@@ -18,6 +18,7 @@ export default function WorkspaceExtensionsPage() {
   const workspaceId = params.workspaceId;
   const session = useSellerSession(workspaceId);
   const [items, setItems] = useState<any[]>([]);
+  const [platformCrypto, setPlatformCrypto] = useState<{ available?: boolean; offered?: boolean } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -28,6 +29,7 @@ export default function WorkspaceExtensionsPage() {
     try {
       const data = await api<any>(workspacePath(workspaceId, '/extensions'), { token: session.token });
       setItems(data.extensions || []);
+      setPlatformCrypto(data.platformCrypto || null);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -61,6 +63,8 @@ export default function WorkspaceExtensionsPage() {
   const others = visible.filter((e) => e.type !== 'payment_gateway');
 
   function renderCard(e: any) {
+    const platformManaged = Boolean(e.platformManaged);
+    const offerBlocked = platformManaged && !e.workspaceEnabled && platformCrypto?.available === false;
     return (
       <Card key={e.id} padding={16}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
@@ -71,18 +75,29 @@ export default function WorkspaceExtensionsPage() {
               <Badge tone={e.workspaceEnabled ? 'success' : 'warning'}>
                 {e.workspaceEnabled ? 'Active' : 'Off'}
               </Badge>
+              {platformManaged ? <Badge>Platform</Badge> : null}
             </div>
-            {e.description ? (
-              <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ns-muted)' }}>{e.description}</p>
-            ) : null}
+            <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ns-muted)' }}>
+              {platformManaged
+                ? offerBlocked
+                  ? 'The platform has not enabled crypto checkout for this store yet.'
+                  : 'Configured by the platform. Turn on to offer crypto checkout — you do not enter API keys.'
+                : e.description}
+            </p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <Link href={`/w/${workspaceId}/extensions/${encodeURIComponent(e.id)}`}>
-              <Button size="sm" variant="secondary">
-                Settings
-              </Button>
-            </Link>
-            <Button size="sm" disabled={busy === e.id} onClick={() => toggle(e.id, !e.workspaceEnabled)}>
+            {platformManaged ? null : (
+              <Link href={`/w/${workspaceId}/extensions/${encodeURIComponent(e.id)}`}>
+                <Button size="sm" variant="secondary">
+                  Settings
+                </Button>
+              </Link>
+            )}
+            <Button
+              size="sm"
+              disabled={busy === e.id || offerBlocked}
+              onClick={() => toggle(e.id, !e.workspaceEnabled)}
+            >
               {e.workspaceEnabled ? 'Deactivate' : 'Activate'}
             </Button>
           </div>

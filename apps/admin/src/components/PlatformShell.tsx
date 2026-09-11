@@ -20,60 +20,80 @@ import {
   loadSession,
   saveContext,
 } from '../lib/session';
+import { useI18n } from '../lib/i18n';
+import { LanguageSwitcher } from './LanguageSwitcher';
+import { api } from '../lib/api';
 
-function platformGroups(): NavGroup[] {
+function platformGroups(t: (k: string) => string): NavGroup[] {
   return [
     {
       id: 'home',
-      label: 'Home',
-      items: [{ href: '/platform', label: 'Overview', icon: 'home' }],
+      label: t('nav.home'),
+      items: [{ href: '/platform', label: t('nav.overview'), icon: 'home' }],
     },
     {
       id: 'ops',
-      label: 'Marketplace',
+      label: t('nav.marketplace'),
       items: [
-        { href: '/platform/sellers', label: 'Sellers', icon: 'store' },
-        { href: '/platform/tickets', label: 'Tickets', icon: 'inbox' },
-        { href: '/platform/extensions', label: 'Plugins', icon: 'layers' },
+        { href: '/platform/sellers', label: t('nav.sellers'), icon: 'store' },
+        { href: '/platform/tickets', label: t('nav.tickets'), icon: 'inbox' },
+        { href: '/platform/extensions', label: t('nav.plugins'), icon: 'layers' },
       ],
     },
     {
       id: 'money',
-      label: 'Money',
+      label: t('nav.money'),
       items: [
-        { href: '/platform/settlements', label: 'Settlements', icon: 'chart' },
-        { href: '/platform/wallets', label: 'Wallets', icon: 'wallet' },
+        { href: '/platform/payments', label: t('nav.platform_payments'), icon: 'credit' },
+        { href: '/platform/settlements', label: t('nav.settlements'), icon: 'chart' },
+        { href: '/platform/wallets', label: t('nav.wallets'), icon: 'wallet' },
       ],
     },
     {
       id: 'system',
-      label: 'System',
+      label: t('nav.system'),
       items: [
-        { href: '/platform/updates', label: 'Updates', icon: 'refresh' },
-        { href: '/platform/billing', label: 'Plans', icon: 'wallet' },
-        { href: '/platform/product-policy', label: 'Product policy', icon: 'shield' },
-        { href: '/platform/security', label: 'Audit', icon: 'lock' },
-        { href: '/platform/settings', label: 'Settings', icon: 'settings' },
+        { href: '/platform/updates', label: t('nav.updates'), icon: 'refresh' },
+        { href: '/platform/billing', label: t('nav.plans'), icon: 'wallet' },
+        { href: '/platform/product-policy', label: t('nav.policy'), icon: 'shield' },
+        { href: '/platform/security', label: t('nav.audit'), icon: 'lock' },
+        { href: '/platform/settings', label: t('nav.settings'), icon: 'settings' },
       ],
     },
   ];
 }
 
-const mobilePrimary: { href: string; label: string; icon: IconName }[] = [
-  { href: '/platform', label: 'Home', icon: 'home' },
-  { href: '/platform/sellers', label: 'Sellers', icon: 'store' },
-  { href: '/platform/extensions', label: 'Plugins', icon: 'layers' },
-  { href: '/platform/tickets', label: 'Tickets', icon: 'inbox' },
+const mobilePrimary = (t: (k: string) => string): { href: string; label: string; icon: IconName }[] => [
+  { href: '/platform', label: t('nav.home'), icon: 'home' },
+  { href: '/platform/sellers', label: t('nav.sellers'), icon: 'store' },
+  { href: '/platform/extensions', label: t('nav.plugins'), icon: 'layers' },
+  { href: '/platform/tickets', label: t('nav.tickets'), icon: 'inbox' },
 ];
 
 export function PlatformShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname() || '';
+  const { t } = useI18n();
   const [session, setSession] = useState<AuthSession | null>(null);
   const [context, setContext] = useState<ActiveContext>({ kind: 'platform' });
   const [ready, setReady] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const groups = useMemo(() => platformGroups(), []);
+  const [addonMenus, setAddonMenus] = useState<{ label: string; href: string }[]>([]);
+  const groups = useMemo(() => {
+    const g = platformGroups(t);
+    if (addonMenus.length) {
+      g.push({
+        id: 'addons',
+        label: t('nav.addons'),
+        items: addonMenus.map((m) => ({
+          href: m.href,
+          label: m.label,
+          icon: 'layers' as IconName,
+        })),
+      });
+    }
+    return g;
+  }, [t, addonMenus]);
 
   useEffect(() => {
     const s = loadSession();
@@ -87,6 +107,15 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     setContext(ctx);
     setReady(true);
   }, [router]);
+
+  useEffect(() => {
+    if (!session?.token) return;
+    api<{ menus?: { platform?: { label: string; href: string }[] } }>('/admin/extensions', {
+      token: session.token,
+    })
+      .then((data) => setAddonMenus(data.menus?.platform || []))
+      .catch(() => setAddonMenus([]));
+  }, [session?.token, pathname]);
 
   function logout() {
     clearSession();
@@ -203,9 +232,10 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           </strong>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <LanguageSwitcher compact />
           <RoleSwitcher session={session} context={context} onChange={onContext} />
           <Button variant="secondary" size="sm" onClick={logout}>
-            Sign out
+            {t('common.logout')}
           </Button>
         </div>
       </div>
@@ -234,7 +264,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           borderTop: '1px solid rgba(255,255,255,0.08)',
         }}
       >
-        {mobilePrimary.map((item) => {
+        {mobilePrimary(t).map((item) => {
           const active =
             item.href === '/platform'
               ? pathname === '/platform'

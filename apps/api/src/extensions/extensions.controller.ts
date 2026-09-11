@@ -12,6 +12,7 @@ import {
   UseGuards,
   UseInterceptors,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -22,6 +23,8 @@ import type { ExtensionType } from './types';
 import { WorkspaceGuardService } from '../catalog/catalog.module';
 import { PlatformService } from '../platform/platform.module';
 import { CORE_VERSION, EXTENSION_TYPES, PERMISSIONS } from '@neostore/sdk';
+import { PlatformPaymentsService } from '../payments/platform-payments.service';
+import { PLATFORM_CRYPTO_ID } from '../payments/platform-payments.types';
 
 @Controller('admin/extensions')
 @UseGuards(AuthGuard('jwt'))
@@ -43,6 +46,9 @@ export class ExtensionsController {
       available: this.plugins.listAvailable(),
       types: EXTENSION_TYPES,
       permissions: PERMISSIONS,
+      menus: {
+        platform: this.host.getMenuContributions('admin.platform'),
+      },
     };
   }
 
@@ -176,19 +182,36 @@ export class WorkspaceExtensionsController {
     private readonly plugins: PluginManagerService,
     private readonly host: ExtensionHost,
     private readonly access: WorkspaceGuardService,
+    private readonly platformPayments: PlatformPaymentsService,
   ) {}
 
   @Get()
   async list(@Req() req: { user: { id: string } }, @Param('workspaceId') workspaceId: string) {
     await this.access.requireMember(req.user.id, workspaceId);
     const runtime = this.host.list();
+    const ctx = await this.platformPayments.sellerWorkspaceContext(workspaceId);
+    const cfg = await this.platformPayments.getConfig();
     const withState = await Promise.all(
       runtime.map(async (e) => {
         const settings = await this.plugins.getWorkspaceSettings(workspaceId, e.id);
+        const opted = e.id === PLATFORM_CRYPTO_ID ? await this.platformPayments.sellerOptedIn(workspaceId) : undefined;
+        const workspaceEnabled =
+          e.id === PLATFORM_CRYPTO_ID ? Boolean(opted) : this.host.isEnabled(e.id, workspaceId);
+        const contributes = e.contributes
+          ? {
+              ...e.contributes,
+              settings:
+                e.id === PLATFORM_CRYPTO_ID
+                  ? (e.contributes.settings || []).filter((s) => s.type !== 'secret')
+                  : e.contributes.settings,
+            }
+          : e.contributes;
         return {
           ...e,
-          workspaceEnabled: this.host.isEnabled(e.id, workspaceId),
-          settings,
+          contributes,
+          workspaceEnabled,
+          settings: e.id === PLATFORM_CRYPTO_ID ? { enabled: workspaceEnabled } : settings,
+          platformManaged: e.id === PLATFORM_CRYPTO_ID,
           menus: (e.contributes?.menus || []).map((m) => ({
             ...m,
             href: m.href.replace(':workspaceId', workspaceId).replace(':id', workspaceId),
@@ -196,10 +219,19 @@ export class WorkspaceExtensionsController {
         };
       }),
     );
+    const extensions = withState.filter((e) => this.platformPayments.filterExtensionForSeller(e, cfg));
+    const activeIds = new Set(extensions.filter((e) => e.workspaceEnabled).map((e) => e.id));
+    const sellerMenus = (await this.plugins.menusForWorkspace(workspaceId, 'admin.seller')).filter((m) => {
+      const owner = extensions.find((e) => String(m.href || '').includes(e.id));
+      if (!owner) return true;
+      return activeIds.has(owner.id);
+    });
     return {
-      extensions: withState,
+      extensions,
+      paymentModes: ctx.modes,
+      platformCrypto: ctx.platformCrypto,
       menus: {
-        seller: await this.plugins.menusForWorkspace(workspaceId, 'admin.seller'),
+        seller: sellerMenus,
       },
     };
   }
@@ -211,6 +243,7 @@ export class WorkspaceExtensionsController {
     @Param('extensionId') extensionId: string,
   ) {
     await this.access.requireMember(req.user.id, workspaceId);
+    await this.assertSellerMayToggle(workspaceId, extensionId, true);
     return this.plugins.setWorkspaceEnabled(workspaceId, extensionId, true, req.user.id);
   }
 
@@ -221,6 +254,7 @@ export class WorkspaceExtensionsController {
     @Param('extensionId') extensionId: string,
   ) {
     await this.access.requireMember(req.user.id, workspaceId);
+    await this.assertSellerMayToggle(workspaceId, extensionId, false);
     return this.plugins.setWorkspaceEnabled(workspaceId, extensionId, false, req.user.id);
   }
 
@@ -232,6 +266,31 @@ export class WorkspaceExtensionsController {
     @Body() body: Record<string, unknown>,
   ) {
     await this.access.requireMember(req.user.id, workspaceId);
+    if (extensionId === PLATFORM_CRYPTO_ID) {
+      const enabled = body.enabled;
+      if (typeof enabled === 'boolean') {
+        await this.assertSellerMayToggle(workspaceId, extensionId, enabled);
+        return this.plugins.setWorkspaceEnabled(workspaceId, extensionId, enabled, req.user.id);
+      }
+      throw new BadRequestException('This method is configured by the platform');
+    }
+    await this.assertSellerMayToggle(workspaceId, extensionId, true);
     return this.plugins.updateWorkspaceSettings(workspaceId, extensionId, body, req.user.id);
+  }
+
+  private async assertSellerMayToggle(workspaceId: string, extensionId: string, enabling: boolean) {
+    const cfg = await this.platformPayments.getConfig();
+    if (this.platformPayments.isSellerOwnedGateway(extensionId) && !cfg.modes.allowSellerOwnedGateways) {
+      throw new ForbiddenException('Seller-owned gateways are disabled by the platform');
+    }
+    if (this.platformPayments.isManualCrypto(extensionId) && !cfg.modes.allowSellerCryptoWallet) {
+      throw new ForbiddenException('Seller crypto wallets are disabled by the platform');
+    }
+    if (enabling && extensionId === PLATFORM_CRYPTO_ID) {
+      const avail = await this.platformPayments.isPlatformCryptoAvailable(workspaceId);
+      if (!avail.ok && avail.reason !== 'seller_opt_in') {
+        throw new ForbiddenException('Neo Store Crypto is not available for this store yet');
+      }
+    }
   }
 }

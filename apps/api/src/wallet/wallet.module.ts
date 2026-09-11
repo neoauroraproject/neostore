@@ -19,6 +19,8 @@ import { HookBus } from '../extensions/hook-bus';
 import { AuditService } from '../auth/audit.service';
 import { AuthModule } from '../auth/auth.module';
 import { PlatformModule, PlatformService } from '../platform/platform.module';
+import { PaymentsModule } from '../payments/payments.module';
+import { FeeEngineService } from '../payments/fee-engine.service';
 
 @Injectable()
 export class WalletService {
@@ -28,6 +30,7 @@ export class WalletService {
     private readonly events: EventBus,
     private readonly hooks: HookBus,
     private readonly audit: AuditService,
+    private readonly fees: FeeEngineService,
   ) {}
 
   private async getOrCreateCustomerAccount(customerId: string, currency = 'USD') {
@@ -214,10 +217,8 @@ export class WalletService {
   }
 
   async getCommissionRate(workspaceId: string) {
-    const ws = await this.prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
-    const rate = Number(ws.commissionRate ?? 0.1);
-    if (Number.isNaN(rate) || rate < 0 || rate > 1) return 0.1;
-    return rate;
+    const fee = await this.fees.resolve(workspaceId, 'manual_bank', 1);
+    return fee.rate;
   }
 
   /**
@@ -235,9 +236,17 @@ export class WalletService {
     }
 
     const account = await this.getOrCreateSellerAccount(order.workspaceId, order.currency);
-    const rate = await this.getCommissionRate(order.workspaceId);
+    const payment = await this.prisma.payment.findUnique({ where: { orderId } });
+    const snap = ((payment?.metadata as { fee?: { rate?: number; commission?: number; ruleId?: string; source?: string } } | null)?.fee);
+    const rate =
+      snap && typeof snap.rate === 'number'
+        ? snap.rate
+        : await this.fees.resolve(order.workspaceId, payment?.method || 'manual_bank', Number(order.amount)).then((s) => s.rate);
     const gross = Number(order.amount);
-    const commission = Math.round(gross * rate * 10000) / 10000;
+    const commission =
+      snap && typeof snap.commission === 'number'
+        ? snap.commission
+        : Math.round(gross * rate * 10000) / 10000;
     const net = Math.round((gross - commission) * 10000) / 10000;
     const saleKey = `${account.id}:sale_gross:order:${orderId}`;
     const feeKey = `${account.id}:platform_commission:order:${orderId}`;
@@ -272,7 +281,7 @@ export class WalletService {
             refType: 'order',
             refId: orderId,
             idempotencyKey: feeKey,
-            meta: { kind: 'platform_commission', rate, orderId },
+            meta: { kind: 'platform_commission', rate, orderId, feeRuleId: snap?.ruleId, feeSource: snap?.source },
           },
         }),
       ]);
@@ -385,7 +394,12 @@ export class WalletService {
       },
       select: { id: true, amount: true, currency: true, status: true },
     });
-    const rate = await this.getCommissionRate(workspaceId);
+    const ws = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { commissionOverride: true, commissionRate: true },
+    });
+    const fee = await this.fees.resolve(workspaceId, 'manual_bank', 1);
+    const rate = fee.rate;
     const pending = pendingOrders
       .filter((o) => o.currency === currency)
       .reduce((s, o) => s + o.amount * (1 - rate), 0);
@@ -400,6 +414,7 @@ export class WalletService {
       currency,
       accountId: account.id,
       commissionRate: rate,
+      commissionOverride: Boolean(ws?.commissionOverride),
       gross,
       platformCommission: commissionTotal,
       pending: Math.round(pending * 10000) / 10000,
@@ -478,7 +493,7 @@ export class WalletService {
     if (rate < 0 || rate > 1) throw new BadRequestException('commissionRate must be between 0 and 1');
     const ws = await this.prisma.workspace.update({
       where: { id: workspaceId },
-      data: { commissionRate: rate },
+      data: { commissionRate: rate, commissionOverride: true },
     });
     await this.audit.log({
       actorUserId,
@@ -573,7 +588,7 @@ export class PlatformFinanceController {
 }
 
 @Module({
-  imports: [CatalogModule, AuthModule, PlatformModule],
+  imports: [CatalogModule, AuthModule, PlatformModule, PaymentsModule],
   providers: [WalletService],
   controllers: [WalletAdminController, PlatformFinanceController],
   exports: [WalletService],

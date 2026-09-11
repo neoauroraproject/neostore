@@ -22,6 +22,7 @@ const LABELS: Record<string, string> = {
   cryptomus: 'Cryptomus',
   nowpayments: 'NOWPayments',
   telegram_stars: 'Telegram Stars',
+  platform_crypto: 'Crypto checkout',
 };
 
 export function MiniProductDetail({

@@ -4,9 +4,11 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Badge, Card, EmptyState, Skeleton } from '@neostore/ui';
 import { PortalShell, portalFetch, usePortalToken } from '@/components/PortalShell';
+import { useI18n } from '@/lib/i18n';
 
 function Body() {
   const token = usePortalToken();
+  const { t } = useI18n();
   const [orders, setOrders] = useState<any[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -17,7 +19,7 @@ function Body() {
       .finally(() => setLoading(false));
   }, [token]);
   if (loading) return <Skeleton height={160} radius={16} />;
-  if (error) return <EmptyState title="Unable to load" description={error} />;
+  if (error) return <EmptyState title={t('portal.load_error')} description={error} />;
   return (
     <Card padding={20}>
       {orders.map((o) => (
@@ -43,15 +45,16 @@ function Body() {
           <Badge>{o.status}</Badge>
         </div>
       ))}
-      {!orders.length ? <p style={{ color: 'var(--ns-muted)', margin: 0 }}>No transactions yet.</p> : null}
+      {!orders.length ? <p style={{ color: 'var(--ns-muted)', margin: 0 }}>{t('portal.no_transactions')}</p> : null}
     </Card>
   );
 }
 
 export default function TransactionsPage() {
+  const { t } = useI18n();
   return (
     <Suspense>
-      <PortalShell title="Transactions" description="Purchase history and tracking codes.">
+      <PortalShell title={t('portal.orders_title')} description={t('portal.orders_desc')}>
         <Body />
       </PortalShell>
     </Suspense>

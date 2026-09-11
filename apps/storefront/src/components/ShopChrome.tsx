@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Icon, Input, StoreShell } from '@neostore/ui';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { useI18n } from '@/lib/i18n';
 
 type MenuItem = { id?: string; label: string; href: string; visible?: boolean };
 
@@ -25,6 +27,7 @@ export function ShopChrome({
   showSearch?: boolean;
 }) {
   const pathname = usePathname() || '/';
+  const { t } = useI18n();
   const base = storeSlug ? `/${storeSlug}` : '';
   const homeHref = storeSlug ? `/${storeSlug}` : '/';
   const [searchOpen, setSearchOpen] = useState(false);
@@ -44,22 +47,22 @@ export function ShopChrome({
   }, []);
 
   const items = [
-    { href: homeHref, label: 'Home', icon: 'home' as const, active: pathname === '/' || pathname === homeHref },
+    { href: homeHref, label: t('shop.home'), icon: 'home' as const, active: pathname === '/' || pathname === homeHref },
     {
       href: `${base}/search`,
-      label: 'Search',
+      label: t('shop.search'),
       icon: 'search' as const,
       active: pathname.includes('/search'),
     },
     {
       href: `${base}/c/all`,
-      label: 'Browse',
+      label: t('shop.browse'),
       icon: 'grid' as const,
       active: pathname.includes('/c/'),
     },
     {
       href: '/portal',
-      label: 'Account',
+      label: t('shop.account'),
       icon: 'user' as const,
       active: pathname.startsWith('/portal'),
     },
@@ -174,14 +177,15 @@ export function ShopChrome({
         }
         topRight={
           <>
+            <LanguageSwitcher />
             <Link href="/login">
               <Button variant="ghost" size="sm">
-                Log in
+                {t('shop.login')}
               </Button>
             </Link>
             <Link href="/register">
               <Button variant="secondary" size="sm">
-                Register
+                {t('shop.register')}
               </Button>
             </Link>
           </>

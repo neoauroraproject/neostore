@@ -7,6 +7,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Alert, Button, Card, Input, PageHeader, TextArea } from '@neostore/ui';
 import { API } from '../lib/browser-api';
 import { setCustomerSession } from '../lib/customer-session';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { useI18n } from '@/lib/i18n';
 
 function storeSlug() {
   return (process.env.NEXT_PUBLIC_STORE_SLUG || '').trim();
@@ -56,6 +58,7 @@ function saveAdminSession(data: any) {
 export function AuthView({ mode }: { mode: 'login' | 'register' }) {
   const router = useRouter();
   const params = useSearchParams();
+  const { t } = useI18n();
   const initialRole = params.get('role') === 'seller' ? 'seller' : 'customer';
   const [role, setRole] = useState<'customer' | 'seller'>(initialRole);
   const [email, setEmail] = useState('');
@@ -186,15 +189,18 @@ export function AuthView({ mode }: { mode: 'login' | 'register' }) {
 
   return (
     <main className="ns-container" style={{ paddingTop: 48, paddingBottom: 64, maxWidth: 480 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+        <LanguageSwitcher compact />
+      </div>
       <PageHeader
-        eyebrow="Account"
-        title={mode === 'login' ? 'Log in' : 'Create account'}
-        description="One identity. Switch between customer and seller context when approved."
+        eyebrow={t('auth.eyebrow')}
+        title={mode === 'login' ? t('auth.login_title') : t('auth.register_title')}
+        description={t('auth.description')}
       />
       <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
         {(['customer', 'seller'] as const).map((r) => (
           <Button key={r} size="sm" variant={role === r ? 'primary' : 'secondary'} onClick={() => setRole(r)}>
-            {r === 'customer' ? 'Customer' : 'Seller'}
+            {r === 'customer' ? t('auth.customer') : t('auth.seller')}
           </Button>
         ))}
       </div>

@@ -5,6 +5,7 @@
 - Phase 6 readiness: [PHASE6-READINESS.md](./PHASE6-READINESS.md)
 - Terminology: [TERMINOLOGY.md](./TERMINOLOGY.md)
 - Product simplicity: [PRODUCT-SIMPLICITY.md](./PRODUCT-SIMPLICITY.md)
+- Admin control plane: [ADMIN-CONTROL-PLANE.md](./ADMIN-CONTROL-PLANE.md)
 - Theme developers: [THEME-DEVELOPERS.md](./THEME-DEVELOPERS.md)
 - Extension developers: [EXTENSION-DEVELOPERS.md](./EXTENSION-DEVELOPERS.md)
 - Extensions overview: [EXTENSIONS.md](./EXTENSIONS.md)

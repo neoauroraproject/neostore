@@ -3,9 +3,11 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Badge, Card, EmptyState, Skeleton } from '@neostore/ui';
 import { PortalShell, portalFetch, usePortalToken } from '@/components/PortalShell';
+import { useI18n } from '@/lib/i18n';
 
 function Body() {
   const token = usePortalToken();
+  const { t } = useI18n();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -16,7 +18,7 @@ function Body() {
       .finally(() => setLoading(false));
   }, [token]);
   if (loading) return <Skeleton height={160} radius={16} />;
-  if (error) return <EmptyState title="Unable to load" description={error} />;
+  if (error) return <EmptyState title={t('portal.load_error')} description={error} />;
   if (!data) return null;
   return (
     <div style={{ display: 'grid', gap: 16 }}>
@@ -52,16 +54,17 @@ function Body() {
             </strong>
           </div>
         ))}
-        {!data.entries?.length ? <p style={{ color: 'var(--ns-muted)' }}>No wallet activity yet.</p> : null}
+        {!data.entries?.length ? <p style={{ color: 'var(--ns-muted)' }}>{t('portal.no_wallet')}</p> : null}
       </Card>
     </div>
   );
 }
 
 export default function FinancialPage() {
+  const { t } = useI18n();
   return (
     <Suspense>
-      <PortalShell title="Wallet" description="Balances and recent wallet activity.">
+      <PortalShell title={t('portal.wallet_title')} description={t('portal.wallet_desc')}>
         <Body />
       </PortalShell>
     </Suspense>

@@ -32,6 +32,10 @@ import { PaymentOrchestrator } from '../commerce/payment-orchestrator';
 import { assertTransition, isPaidLike } from '../commerce/order-state-machine';
 import { PlatformModule, PlatformService } from '../platform/platform.module';
 import { PERMISSIONS } from '../auth/rbac';
+import { PaymentsModule } from '../payments/payments.module';
+import { FeeEngineService } from '../payments/fee-engine.service';
+import { PlatformPaymentsService } from '../payments/platform-payments.service';
+import { PLATFORM_CRYPTO_ID, SELLER_NOWPAYMENTS_ID } from '../payments/platform-payments.types';
 
 const PAYMENT_TTL_MIN = Number(process.env.PAYMENT_EXPIRES_MINUTES || 60);
 
@@ -46,6 +50,8 @@ export class OrdersService {
     private readonly wallet: WalletService,
     private readonly payments: PaymentOrchestrator,
     private readonly audit: AuditService,
+    private readonly platformPayments: PlatformPaymentsService,
+    private readonly fees: FeeEngineService,
   ) {}
 
   private async nextTracking(storeId: string) {
@@ -169,6 +175,8 @@ export class OrdersService {
       throw new BadRequestException('Payment gateway extension not enabled');
     }
 
+    await this.platformPayments.assertCheckoutMethod(store.workspaceId, method, Number(prepared.amount || amount));
+
     const hasReceipt = Boolean(body.receiptText || body.receiptImage);
     const isManual = method === 'manual_bank' || method === 'manual_crypto';
     if (body.isRenewal && isManual && !hasReceipt) {
@@ -193,6 +201,7 @@ export class OrdersService {
 
     const trackingCode = await this.nextTracking(store.id);
     const finalAmount = Number(prepared.amount || amount);
+    const fee = await this.fees.resolve(store.workspaceId, method, finalAmount);
     const order = await this.prisma.order.create({
       data: {
         workspaceId: store.workspaceId,
@@ -219,6 +228,7 @@ export class OrdersService {
             receiptText: (body.receiptText as string) || null,
             receiptImage: (body.receiptImage as string) || null,
             expiresAt,
+            metadata: { fee } as Prisma.InputJsonValue,
           },
         },
         timeline: {
@@ -239,6 +249,31 @@ export class OrdersService {
       trackingCode,
       expiresInMinutes: PAYMENT_TTL_MIN,
     });
+
+    const intentStatus = String((intent as { status?: string } | null)?.status || '');
+    if (intentStatus === 'misconfigured' || intentStatus === 'error') {
+      await this.prisma.order.delete({ where: { id: order.id } }).catch(() => undefined);
+      throw new BadRequestException(
+        String((intent as { message?: string })?.message || 'Payment provider failed'),
+      );
+    }
+
+    const providerRef = String((intent as { providerRef?: string } | null)?.providerRef || '');
+    const checkoutUrlFromIntent = String((intent as { checkoutUrl?: string } | null)?.checkoutUrl || '');
+    if (order.payment && (providerRef || checkoutUrlFromIntent)) {
+      const meta = {
+        ...((order.payment.metadata as object) || {}),
+        fee,
+        checkoutUrl: checkoutUrlFromIntent || undefined,
+      };
+      await this.prisma.payment.update({
+        where: { id: order.payment.id },
+        data: {
+          ...(providerRef ? { providerRef } : {}),
+          metadata: meta as Prisma.InputJsonValue,
+        },
+      });
+    }
 
     if (isBalance) {
       await this.wallet.purchase(customer.id, order.amount, order.currency, {
@@ -759,8 +794,18 @@ export class OrdersService {
     headers?: Record<string, string | string[] | undefined>,
     rawBody?: string,
   ) {
+    const orderId = String(body.order_id || body.orderId || body.order_description || '');
+    let gatewayId = SELLER_NOWPAYMENTS_ID;
+    if (orderId) {
+      const order = await this.prisma.order.findUnique({
+        where: { id: orderId },
+        include: { payment: true },
+      });
+      const gid = order?.payment?.gatewayId;
+      if (gid === PLATFORM_CRYPTO_ID || gid === SELLER_NOWPAYMENTS_ID) gatewayId = gid;
+    }
     return this.paymentWebhook(
-      'neostore.payment.nowpayments',
+      gatewayId,
       {
         ...body,
         order_id: body.order_id || body.orderId || body.order_description,
@@ -848,6 +893,9 @@ export class OrdersService {
           data: { result: `rejected:${(verified as any)?.reason || 'verify_failed'}`, processedAt: new Date() },
         });
       }
+      if (gatewayId === PLATFORM_CRYPTO_ID) {
+        await this.platformPayments.recordWebhook(false, (verified as any)?.reason || 'verify_failed');
+      }
       return { ok: false, reason: (verified as any)?.reason || 'verify_failed' };
     }
 
@@ -911,6 +959,9 @@ export class OrdersService {
       where: { provider_providerEventId: { provider: gatewayId, providerEventId: eventId } },
       data: { result: 'approved', processedAt: new Date() },
     });
+    if (gatewayId === PLATFORM_CRYPTO_ID) {
+      await this.platformPayments.recordWebhook(true, 'approved');
+    }
     return { ok: true, duplicate, orderId, status: (result as any)?.status };
   }
 
@@ -1049,6 +1100,21 @@ export class CryptomusWebhookController {
 
 @Controller('webhooks/nowpayments')
 export class NowPaymentsWebhookController {
+  constructor(private readonly orders: OrdersService) {}
+
+  @Post()
+  hook(
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Req() req: { rawBody?: Buffer | string },
+  ) {
+    const rawBody = typeof req.rawBody === 'string' ? req.rawBody : req.rawBody?.toString('utf8');
+    return this.orders.nowpaymentsWebhook(body, headers, rawBody);
+  }
+}
+
+@Controller('webhooks/platform/nowpayments')
+export class PlatformNowPaymentsWebhookController {
   constructor(private readonly orders: OrdersService) {}
 
   @Post()
@@ -1237,7 +1303,7 @@ export class PlatformOrdersController {
 }
 
 @Module({
-  imports: [CatalogModule, WalletModule, ExtensionsModule, AuthModule, PlatformModule],
+  imports: [CatalogModule, WalletModule, ExtensionsModule, AuthModule, PlatformModule, PaymentsModule],
   providers: [OrdersService, OrdersCronService, PaymentOrchestrator],
   controllers: [
     CheckoutController,
@@ -1245,6 +1311,7 @@ export class PlatformOrdersController {
     TrackController,
     CryptomusWebhookController,
     NowPaymentsWebhookController,
+    PlatformNowPaymentsWebhookController,
     GenericPaymentWebhookController,
     OrdersAdminController,
     PlatformOrdersController,

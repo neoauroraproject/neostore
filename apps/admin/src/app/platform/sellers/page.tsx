@@ -30,6 +30,8 @@ export default function PlatformSellersPage() {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
+  const [commission, setCommission] = useState('');
+  const [savingFee, setSavingFee] = useState(false);
   const [loading, setLoading] = useState(true);
 
   async function load(t: string) {
@@ -78,8 +80,10 @@ export default function PlatformSellersPage() {
     if (!token) return;
     setError('');
     try {
-      const detail = await api(`/admin/platform/sellers/${workspaceId}`, { token });
+      const detail = await api<any>(`/admin/platform/sellers/${workspaceId}`, { token });
       setSelected(detail);
+      const rate = Number(detail?.finance?.commissionRate);
+      setCommission(Number.isFinite(rate) ? String(Math.round(rate * 10000) / 100) : '');
       setTab('sellers');
     } catch (e: any) {
       setError(e.message);
@@ -242,6 +246,44 @@ export default function PlatformSellersPage() {
                 <Card padding={14}>
                   <div style={{ fontSize: 12, color: 'var(--ns-muted)' }}>Orders</div>
                   <strong>{selected.finance?.orderCount ?? 0}</strong>
+                </Card>
+                <Card padding={14} style={{ gridColumn: '1 / -1' }}>
+                  <div style={{ fontSize: 12, color: 'var(--ns-muted)', marginBottom: 8 }}>
+                    Store fee override (%){selected.finance?.commissionOverride ? ' · active' : ''}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Input
+                      value={commission}
+                      onChange={(e) => setCommission(e.target.value)}
+                      placeholder="Platform default"
+                      style={{ maxWidth: 140 }}
+                    />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={savingFee}
+                      onClick={async () => {
+                        if (!token) return;
+                        setSavingFee(true);
+                        setError('');
+                        try {
+                          await api(`/admin/platform/finance/workspaces/${selected.workspace.id}/commission-rate`, {
+                            method: 'POST',
+                            token,
+                            body: JSON.stringify({ rate: Number(commission) / 100 }),
+                          });
+                          setOk('Store fee override saved.');
+                          await openSeller(selected.workspace.id);
+                        } catch (e: any) {
+                          setError(e.message);
+                        } finally {
+                          setSavingFee(false);
+                        }
+                      }}
+                    >
+                      {savingFee ? 'Saving…' : 'Save override'}
+                    </Button>
+                  </div>
                 </Card>
               </div>
               <div style={{ display: 'grid', gap: 16, gridTemplateColumns: '1fr 1fr', marginTop: 16 }} className="ns-seller-detail">

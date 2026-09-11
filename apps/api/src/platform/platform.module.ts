@@ -40,6 +40,17 @@ export type PlatformValue = {
     latestTag?: string;
     current?: string;
   };
+  payments?: {
+    modes?: Record<string, boolean>;
+    fees?: Record<string, number>;
+    providers?: {
+      platform_crypto?: {
+        apiKey?: string;
+        ipnSecret?: string;
+        [k: string]: unknown;
+      };
+    };
+  };
 };
 
 @Injectable()
@@ -76,6 +87,8 @@ export class PlatformService {
       ...patch,
       smtp: { ...(current.smtp || {}), ...(patch.smtp || {}) },
       googleOAuth: { ...(current.googleOAuth || {}), ...(patch.googleOAuth || {}) },
+      // Owned by PlatformPaymentsService — generic settings must not clobber encrypted keys.
+      payments: current.payments,
     };
     if (patch.smtp && patch.smtp.password === '') {
       next.smtp!.password = current.smtp?.password;
@@ -100,12 +113,29 @@ export class PlatformService {
             password: value.smtp.password ? '••••••••' : '',
           }
         : {},
-      googleOAuth: value.googleOAuth
+          googleOAuth: value.googleOAuth
         ? {
             ...value.googleOAuth,
             clientSecret: value.googleOAuth.clientSecret ? '••••••••' : '',
           }
         : {},
+      payments: value.payments
+        ? {
+            ...value.payments,
+            providers: value.payments.providers
+              ? {
+                  ...value.payments.providers,
+                  platform_crypto: value.payments.providers.platform_crypto
+                    ? {
+                        ...value.payments.providers.platform_crypto,
+                        apiKey: value.payments.providers.platform_crypto.apiKey ? '••••••••' : '',
+                        ipnSecret: value.payments.providers.platform_crypto.ipnSecret ? '••••••••' : '',
+                      }
+                    : undefined,
+                }
+              : undefined,
+          }
+        : undefined,
     };
   }
 }

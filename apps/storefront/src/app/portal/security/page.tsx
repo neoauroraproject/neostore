@@ -3,6 +3,7 @@
 import { Suspense, useState } from 'react';
 import { Button, Card, EmptyState, Input } from '@neostore/ui';
 import { PortalShell, portalFetch, usePortalToken } from '@/components/PortalShell';
+import { useI18n } from '@/lib/i18n';
 
 function Body() {
   const token = usePortalToken();
@@ -56,9 +57,10 @@ function Body() {
 }
 
 export default function SecurityPage() {
+  const { t } = useI18n();
   return (
     <Suspense>
-      <PortalShell title="Security" description="Change your portal password.">
+      <PortalShell title={t('portal.security_title')} description={t('portal.security_desc')}>
         <Body />
       </PortalShell>
     </Suspense>

@@ -719,7 +719,12 @@ export class PluginManagerService {
   }
 
   async menusForWorkspace(workspaceId: string, location: string) {
-    return this.host.getMenuContributions(location, workspaceId);
+    return this.host.getMenuContributions(location, workspaceId).map((m) => ({
+      ...m,
+      href: String(m.href || '')
+        .replace(/:workspaceId/g, workspaceId)
+        .replace(/:id/g, workspaceId),
+    }));
   }
 
   private encryptSecret(value: string) {

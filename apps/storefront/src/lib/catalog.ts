@@ -129,6 +129,7 @@ export function formatMoney(product: PublicProduct, currency?: string) {
 function gatewayIdToMethod(id: string): string {
   if (id.endsWith('.cryptomus')) return 'cryptomus';
   if (id.endsWith('.nowpayments')) return 'nowpayments';
+  if (id.endsWith('.platform_crypto')) return 'platform_crypto';
   if (id.endsWith('.manual_crypto')) return 'manual_crypto';
   if (id.endsWith('.manual_bank')) return 'manual_bank';
   return id.replace(/^neostore\.payment\./, '');

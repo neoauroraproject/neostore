@@ -8,7 +8,8 @@ import {
   dirForLocale,
 } from '@neostore/i18n';
 
-const STORAGE_KEY = 'ns_admin_locale';
+const STORAGE_KEY = 'ns_locale';
+const LEGACY_KEY = 'ns_admin_locale';
 
 type I18nValue = ReturnType<typeof createTranslator> & {
   setLocale: (locale: Locale) => void;
@@ -21,7 +22,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      const saved = normalizeLocale(localStorage.getItem(STORAGE_KEY));
+      const saved = normalizeLocale(localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY));
       setLocaleState(saved);
     } catch {
       /* ignore */
@@ -34,6 +35,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.dir = dirForLocale(locale);
     try {
       localStorage.setItem(STORAGE_KEY, locale);
+      localStorage.setItem(LEGACY_KEY, locale);
     } catch {
       /* ignore */
     }

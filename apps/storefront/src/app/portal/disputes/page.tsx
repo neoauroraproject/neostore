@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Badge, Button, Card, EmptyState, Input, Skeleton } from '@neostore/ui';
 import { PortalShell, portalFetch, usePortalToken } from '@/components/PortalShell';
+import { useI18n } from '@/lib/i18n';
 
 function Body() {
   const token = usePortalToken();
@@ -79,9 +80,10 @@ function Body() {
 }
 
 export default function DisputesPage() {
+  const { t } = useI18n();
   return (
     <Suspense>
-      <PortalShell title="Disputes" description="Escalate order or delivery problems to platform review.">
+      <PortalShell title={t('portal.disputes_title')} description={t('portal.disputes_desc')}>
         <Body />
       </PortalShell>
     </Suspense>

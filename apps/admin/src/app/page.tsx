@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Button, Card, Input, PageHeader } from '@neostore/ui';
 import { AdminChrome } from '../components/AdminChrome';
+import { LanguageSwitcher } from '../components/LanguageSwitcher';
+import { useI18n } from '../lib/i18n';
 import {
   type ActiveContext,
   type AuthSession,
@@ -42,6 +44,7 @@ function redirectForContext(ctx: ActiveContext, session: AuthSession) {
 }
 
 export default function AdminHome() {
+  const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -145,9 +148,12 @@ export default function AdminHome() {
   if (!session) {
     return (
       <main className="ns-container" style={{ paddingTop: 72, maxWidth: 420 }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+          <LanguageSwitcher compact />
+        </div>
         <PageHeader
           eyebrow="Console"
-          title="Sign in"
+          title={t('common.signin')}
           description="Use the Admin email or Admin name from install, plus the password you set."
         />
         <Card padding={24}>
@@ -172,7 +178,7 @@ export default function AdminHome() {
               />
             </label>
             <Button onClick={login} disabled={loading} fullWidth>
-              {loading ? 'Signing in…' : 'Sign in'}
+              {loading ? t('common.loading') : t('common.signin')}
             </Button>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--ns-muted)' }}>
               Sellers apply from the storefront. <a href="/forgot-password">Forgot password?</a>

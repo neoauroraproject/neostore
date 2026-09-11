@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ExtensionHost } from '../extensions/extension-host';
+import { PlatformPaymentsService } from '../payments/platform-payments.service';
+import { PLATFORM_CRYPTO_ID, PLATFORM_CRYPTO_METHOD } from '../payments/platform-payments.types';
 
 /**
  * Maps checkout method keys → payment gateway extension ids.
@@ -11,13 +13,17 @@ const METHOD_TO_GATEWAY: Record<string, string> = {
   cryptomus: 'neostore.payment.cryptomus',
   nowpayments: 'neostore.payment.nowpayments',
   telegram_stars: 'neostore.payment.telegram_stars',
+  platform_crypto: PLATFORM_CRYPTO_ID,
   balance: '',
   wallet_balance: '',
 };
 
 @Injectable()
 export class PaymentOrchestrator {
-  constructor(private readonly host: ExtensionHost) {}
+  constructor(
+    private readonly host: ExtensionHost,
+    private readonly platformPayments: PlatformPaymentsService,
+  ) {}
 
   normalizeMethod(methodRaw: string) {
     const m = String(methodRaw || 'manual_bank');
@@ -74,16 +80,41 @@ export class PaymentOrchestrator {
           payee.accountName ||
           payee.walletAddress ||
           method === 'cryptomus' ||
-          method === 'nowpayments',
+          method === 'nowpayments' ||
+          method === PLATFORM_CRYPTO_METHOD,
       );
       return {
         method,
         gatewayId: id,
-        name: String(settings.displayName || method.replace(/_/g, ' ')),
+        name:
+          method === PLATFORM_CRYPTO_METHOD
+            ? 'Crypto checkout'
+            : String(settings.displayName || method.replace(/_/g, ' ')),
         payee,
         configured,
       };
     });
+  }
+
+  async listPublicCheckoutMethods(workspaceId: string) {
+    return this.platformPayments.decorateCheckoutMethods(workspaceId, this.listCheckoutMethods(workspaceId));
+  }
+
+  private async contextForGateway(workspaceId: string, gatewayId: string) {
+    const ctx = this.host.context(workspaceId, gatewayId);
+    if (gatewayId === PLATFORM_CRYPTO_ID) {
+      const cfg = await this.platformPayments.getConfig();
+      const creds = this.platformPayments.runtimeCredentials(cfg);
+      ctx.settings = {
+        ...ctx.settings,
+        apiKey: creds.apiKey,
+        ipnSecret: creds.ipnSecret,
+        enabled: creds.enabled,
+        testMode: creds.testMode,
+        ipnCallbackUrl: this.platformPayments.webhookUrl(),
+      };
+    }
+    return ctx;
   }
 
   async createIntent(
@@ -95,7 +126,19 @@ export class PaymentOrchestrator {
     if (!resolved.gatewayId || !resolved.gateway?.createIntent) {
       return { method: resolved.method, status: 'pending' };
     }
-    return resolved.gateway.createIntent(this.host.context(workspaceId, resolved.gatewayId), input);
+    if (resolved.method === PLATFORM_CRYPTO_METHOD) {
+      const avail = await this.platformPayments.isPlatformCryptoAvailable(workspaceId);
+      if (!avail.ok) {
+        return {
+          method: resolved.method,
+          status: 'misconfigured',
+          message: 'Neo Store Crypto is not available',
+          checkoutUrl: null,
+        };
+      }
+    }
+    const ctx = await this.contextForGateway(workspaceId, resolved.gatewayId);
+    return resolved.gateway.createIntent(ctx, input);
   }
 
   async verifyWebhook(
@@ -108,8 +151,11 @@ export class PaymentOrchestrator {
       signature?: string;
     },
   ) {
-    const gateway = this.host.getPayment(gatewayId, workspaceId);
+    const gateway =
+      this.host.getPayment(gatewayId, workspaceId) ||
+      (gatewayId === PLATFORM_CRYPTO_ID ? this.host.getPayment(gatewayId) : null);
     if (!gateway?.verify) return { ok: false as const, reason: 'no_verify' };
-    return gateway.verify(this.host.context(workspaceId, gatewayId), input);
+    const ctx = await this.contextForGateway(workspaceId, gatewayId);
+    return gateway.verify(ctx, input);
   }
 }

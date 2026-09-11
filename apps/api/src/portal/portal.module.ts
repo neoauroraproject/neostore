@@ -28,6 +28,8 @@ import { WalletModule, WalletService } from '../wallet/wallet.module';
 import { AuthService } from '../auth/auth.module';
 import { AuthModule } from '../auth/auth.module';
 import { RateLimitService } from '../auth/rate-limit.service';
+import { ExtensionsModule } from '../extensions/extensions.module';
+import { PluginManagerService } from '../extensions/plugin-manager.service';
 
 const SESSION_DAYS = 14;
 
@@ -40,6 +42,7 @@ export class PortalService {
     private readonly wallet: WalletService,
     private readonly auth: AuthService,
     private readonly rateLimit: RateLimitService,
+    private readonly plugins: PluginManagerService,
   ) {}
 
   /** Ensure central User exists and Customer.userId is set. */
@@ -347,6 +350,12 @@ export class PortalService {
     };
   }
 
+  async accountMenus(sessionToken: string) {
+    const customer = await this.customerFromSession(sessionToken);
+    const menus = await this.plugins.menusForWorkspace(customer.workspaceId, 'storefront.account');
+    return { menus };
+  }
+
   async claim(sessionToken: string, accessLink: string) {
     const customer = await this.customerFromSession(sessionToken);
     const key = accessLink.trim();
@@ -604,6 +613,11 @@ export class PortalController {
     return this.portal.dashboard(session);
   }
 
+  @Get('menus')
+  menus(@Headers('x-customer-session') session: string) {
+    return this.portal.accountMenus(session);
+  }
+
   @Get('financial')
   financial(@Headers('x-customer-session') session: string) {
     return this.portal.financial(session);
@@ -692,7 +706,7 @@ export class CustomersAdminController {
 }
 
 @Module({
-  imports: [CatalogModule, OrdersModule, MailerModule, WalletModule, AuthModule],
+  imports: [CatalogModule, OrdersModule, MailerModule, WalletModule, AuthModule, ExtensionsModule],
   providers: [PortalService, CustomersAdminService],
   controllers: [
     PortalController,

@@ -37,11 +37,10 @@ export default function SettingsPage() {
   const [botToken, setBotToken] = useState('');
   const [broadcast, setBroadcast] = useState('');
   const [deepLink, setDeepLink] = useState('');
-
-  const [deepLink, setDeepLink] = useState('');
   const [miniAppUrl, setMiniAppUrl] = useState('');
   const [webStoreUrl, setWebStoreUrl] = useState('');
   const [menuHint, setMenuHint] = useState('');
+  const [activePayments, setActivePayments] = useState<{ id: string; name: string; href?: string }[]>([]);
 
   useEffect(() => {
     if (!session?.token) return;
@@ -49,8 +48,9 @@ export default function SettingsPage() {
       api<any>(workspacePath(workspaceId, '/profile'), { token: session.token }),
       api<any>(workspacePath(workspaceId, '/billing/plan'), { token: session.token }).catch(() => null),
       api<any>(workspacePath(workspaceId, '/telegram/mini-app'), { token: session.token }).catch(() => null),
+      api<any>(workspacePath(workspaceId, '/extensions'), { token: session.token }).catch(() => null),
     ])
-      .then(([p, plan, mini]) => {
+      .then(([p, plan, mini, exts]) => {
         const branding = (p.branding || {}) as { whiteLabel?: boolean };
         setProfile({
           title: p.title || '',
@@ -78,6 +78,17 @@ export default function SettingsPage() {
           setMiniAppUrl(mini.miniAppUrl || '');
           setWebStoreUrl(mini.webStoreUrl || '');
           setMenuHint(mini.menuButtonHint || '');
+        }
+        if (exts?.extensions) {
+          setActivePayments(
+            (exts.extensions as any[])
+              .filter((e) => e.type === 'payment_gateway' && e.workspaceEnabled)
+              .map((e) => ({
+                id: e.id,
+                name: e.name,
+                href: `/w/${workspaceId}/extensions/${encodeURIComponent(e.id)}`,
+              })),
+          );
         }
       })
       .catch((e) => setError(e.message))
@@ -266,6 +277,46 @@ export default function SettingsPage() {
                 {saving ? 'Saving…' : 'Save profile'}
               </Button>
             </form>
+          </Card>
+
+          <Card padding={24} style={{ display: 'grid', gap: 12 }}>
+            <strong>Active checkout methods</strong>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--ns-muted)' }}>
+              Methods you activate under Payments & add-ons appear here and at checkout.
+            </p>
+            {activePayments.length ? (
+              <div style={{ display: 'grid', gap: 8 }}>
+                {activePayments.map((p) => (
+                  <div
+                    key={p.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      alignItems: 'center',
+                      padding: '10px 0',
+                      borderTop: '1px solid var(--ns-border)',
+                    }}
+                  >
+                    <span style={{ fontWeight: 600 }}>{p.name}</span>
+                    {p.href ? (
+                      <Link href={p.href}>
+                        <Button size="sm" variant="secondary">
+                          Configure
+                        </Button>
+                      </Link>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p style={{ margin: 0, color: 'var(--ns-muted)', fontSize: 13 }}>
+                None active yet.{' '}
+                <Link href={`/w/${workspaceId}/extensions`} style={{ color: 'var(--ns-accent)', fontWeight: 600 }}>
+                  Open Payments & add-ons
+                </Link>
+              </p>
+            )}
           </Card>
 
           <Card padding={24}>

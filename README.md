@@ -84,6 +84,8 @@ You can also re-publish notes for an existing tag via Actions → *GitHub Releas
 | [SPEC.md](./SPEC.md) | Product + Store Core P0 |
 | [docs/ARCHITECTURE-PHASE1-UI.md](./docs/ARCHITECTURE-PHASE1-UI.md) | Surfaces, roles, Design System, Front Store |
 | [docs/releases/v0.3.0.md](./docs/releases/v0.3.0.md) | v0.3.0 release notes |
+| [docs/releases/v0.11.0.md](./docs/releases/v0.11.0.md) | Neo Store Payments (Mode A crypto) |
+| [docs/ADMIN-CONTROL-PLANE.md](./docs/ADMIN-CONTROL-PLANE.md) | Super Admin control plane vs spec |
 | [docs/ARCHITECTURE-PHASE2-SELLER.md](./docs/ARCHITECTURE-PHASE2-SELLER.md) | Seller Panel + Checkout |
 | [docs/PRD.md](./docs/PRD.md) | Marketplace PRD |
 | [docs/EXTENSIONS.md](./docs/EXTENSIONS.md) | Extension SDK / Host |

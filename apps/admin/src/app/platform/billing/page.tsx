@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card, Input, PageHeader, Skeleton } from '@neostore/ui';
-import { api } from '../../lib/api';
-import { loadSession } from '../../lib/session';
+import { api } from '../../../lib/api';
+import { loadSession } from '../../../lib/session';
 
 type Plan = {
   id: string;

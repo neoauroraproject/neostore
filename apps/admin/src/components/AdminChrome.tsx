@@ -2,12 +2,14 @@
 
 import { useMemo } from 'react';
 import { Button, Icon } from '@neostore/ui';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import {
   type ActiveContext,
   type AuthSession,
   contextLabel,
   saveContext,
 } from '../lib/session';
+import { useI18n } from '../lib/i18n';
 
 /** Role / surface switcher — ordinary users with one context see a single label. */
 export function RoleSwitcher({
@@ -103,6 +105,7 @@ export function AdminChrome({
   onLogout: () => void;
   children: React.ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <>
       <header
@@ -139,9 +142,10 @@ export function AdminChrome({
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <LanguageSwitcher compact />
             <RoleSwitcher session={session} context={context} onChange={onContext} />
             <Button variant="secondary" size="sm" onClick={onLogout}>
-              Sign out
+              {t('common.logout')}
             </Button>
           </div>
         </div>

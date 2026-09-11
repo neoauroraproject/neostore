@@ -22,71 +22,72 @@ import {
 } from '../lib/session';
 import { requireWorkspace } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import type { Locale } from '@neostore/i18n';
+import { LanguageSwitcher } from './LanguageSwitcher';
+import { api, workspacePath } from '../lib/api';
 
-function sellerGroups(base: string): NavGroup[] {
+function sellerGroups(base: string, t: (k: string) => string): NavGroup[] {
   return [
     {
       id: 'overview',
-      label: 'Overview',
-      items: [{ href: base, label: 'Home', icon: 'home' }],
+      label: t('nav.overview'),
+      items: [{ href: base, label: t('nav.home'), icon: 'home' }],
     },
     {
       id: 'sell',
-      label: 'Sell',
+      label: t('nav.sell'),
       items: [
-        { href: `${base}/orders`, label: 'Orders', icon: 'orders' },
-        { href: `${base}/products`, label: 'Products', icon: 'bag' },
-        { href: `${base}/customers`, label: 'Customers', icon: 'users' },
+        { href: `${base}/orders`, label: t('nav.orders'), icon: 'orders' },
+        { href: `${base}/products`, label: t('nav.products'), icon: 'bag' },
+        { href: `${base}/customers`, label: t('nav.customers'), icon: 'users' },
       ],
     },
     {
       id: 'catalog',
-      label: 'Catalog',
+      label: t('nav.catalog'),
       items: [
-        { href: `${base}/categories`, label: 'Categories', icon: 'grid' },
-        { href: `${base}/inventory`, label: 'Inventory', icon: 'box' },
+        { href: `${base}/categories`, label: t('nav.categories'), icon: 'grid' },
+        { href: `${base}/inventory`, label: t('nav.inventory'), icon: 'box' },
       ],
     },
     {
       id: 'money',
-      label: 'Money',
-      items: [{ href: `${base}/wallet`, label: 'Wallet', icon: 'wallet' }],
+      label: t('nav.money'),
+      items: [{ href: `${base}/wallet`, label: t('nav.wallet'), icon: 'wallet' }],
     },
     {
       id: 'store',
-      label: 'Store',
+      label: t('nav.store'),
       items: [
-        { href: `${base}/theme`, label: 'Theme', icon: 'palette' },
-        { href: `${base}/domains`, label: 'Domain', icon: 'external' },
+        { href: `${base}/theme`, label: t('nav.theme'), icon: 'palette' },
+        { href: `${base}/domains`, label: t('nav.domains'), icon: 'external' },
       ],
     },
     {
       id: 'support',
-      label: 'Support',
-      items: [{ href: `${base}/tickets`, label: 'Tickets', icon: 'inbox' }],
+      label: t('nav.support'),
+      items: [{ href: `${base}/tickets`, label: t('nav.tickets'), icon: 'inbox' }],
     },
     {
       id: 'insights',
-      label: 'Insights',
-      items: [{ href: `${base}/analytics`, label: 'Analytics', icon: 'chart' }],
+      label: t('nav.insights'),
+      items: [{ href: `${base}/analytics`, label: t('nav.analytics'), icon: 'chart' }],
     },
     {
       id: 'setup',
-      label: 'Setup',
+      label: t('nav.setup'),
       items: [
-        { href: `${base}/settings`, label: 'Settings', icon: 'settings' },
-        { href: `${base}/developer`, label: 'Developer', icon: 'layers' },
-        { href: `${base}/extensions`, label: 'Payments & add-ons', icon: 'layers' },
+        { href: `${base}/settings`, label: t('nav.settings'), icon: 'settings' },
+        { href: `${base}/developer`, label: t('nav.developer'), icon: 'layers' },
+        { href: `${base}/extensions`, label: t('nav.payments'), icon: 'layers' },
       ],
     },
   ];
 }
 
-const mobilePrimary = (base: string): { href: string; label: string; icon: IconName }[] => [
-  { href: base, label: 'Home', icon: 'home' },
-  { href: `${base}/orders`, label: 'Orders', icon: 'orders' },
-  { href: `${base}/products`, label: 'Products', icon: 'bag' },
+const mobilePrimary = (base: string, t: (k: string) => string): { href: string; label: string; icon: IconName }[] => [
+  { href: base, label: t('nav.home'), icon: 'home' },
+  { href: `${base}/orders`, label: t('nav.orders'), icon: 'orders' },
+  { href: `${base}/products`, label: t('nav.products'), icon: 'bag' },
 ];
 
 export function SellerShell({
@@ -102,7 +103,8 @@ export function SellerShell({
   const [context, setContext] = useState<ActiveContext>({ kind: 'seller', workspaceId });
   const [ready, setReady] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const { locale, setLocale, t } = useI18n();
+  const { t } = useI18n();
+  const [addonMenus, setAddonMenus] = useState<{ label: string; href: string }[]>([]);
 
   useEffect(() => {
     const s = loadSession();
@@ -122,9 +124,39 @@ export function SellerShell({
     setReady(true);
   }, [workspaceId, router]);
 
+  useEffect(() => {
+    if (!session?.token) return;
+    api<{ menus?: { seller?: { label: string; href: string }[] } }>(
+      workspacePath(workspaceId, '/extensions'),
+      { token: session.token },
+    )
+      .then((data) => {
+        const menus = (data.menus?.seller || []).map((m) => ({
+          label: m.label,
+          href: String(m.href || '').replace(':workspaceId', workspaceId).replace(':id', workspaceId),
+        }));
+        setAddonMenus(menus);
+      })
+      .catch(() => setAddonMenus([]));
+  }, [workspaceId, session?.token, pathname]);
+
   const base = `/w/${workspaceId}`;
-  const groups = useMemo(() => sellerGroups(base), [base]);
-  const mobile = useMemo(() => mobilePrimary(base), [base]);
+  const groups = useMemo(() => {
+    const g = sellerGroups(base, t);
+    if (addonMenus.length) {
+      g.push({
+        id: 'addons',
+        label: t('nav.addons'),
+        items: addonMenus.map((m) => ({
+          href: m.href,
+          label: m.label,
+          icon: 'layers' as IconName,
+        })),
+      });
+    }
+    return g;
+  }, [base, t, addonMenus]);
+  const mobile = useMemo(() => mobilePrimary(base, t), [base, t]);
 
   function logout() {
     clearSession();
@@ -236,27 +268,10 @@ export function SellerShell({
       >
         <strong style={{ fontFamily: 'var(--ns-font-display)', letterSpacing: '-0.03em' }}>{workspaceName}</strong>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600 }}>
-            <span style={{ color: 'var(--ns-muted)' }}>{t('common.language')}</span>
-            <select
-              value={locale}
-              onChange={(e) => setLocale(e.target.value as Locale)}
-              style={{
-                height: 32,
-                borderRadius: 8,
-                border: '1px solid var(--ns-border)',
-                paddingInline: 8,
-                background: 'var(--ns-surface)',
-              }}
-            >
-              <option value="en">English</option>
-              <option value="fa">فارسی</option>
-              <option value="ar">العربية</option>
-            </select>
-          </label>
+          <LanguageSwitcher compact />
           <RoleSwitcher session={session} context={context} onChange={onContext} />
           <Button variant="secondary" size="sm" onClick={logout}>
-            Sign out
+            {t('common.logout')}
           </Button>
         </div>
       </div>

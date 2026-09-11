@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Badge, Button, Card, EmptyState, Input, Skeleton } from '@neostore/ui';
 import { PortalShell, portalFetch, usePortalToken } from '@/components/PortalShell';
+import { useI18n } from '@/lib/i18n';
 
 function TicketsBody({ kind, createLabel }: { kind?: string; createLabel: string }) {
   const token = usePortalToken();
@@ -79,9 +80,10 @@ function TicketsBody({ kind, createLabel }: { kind?: string; createLabel: string
 }
 
 export default function SupportPage() {
+  const { t } = useI18n();
   return (
     <Suspense>
-      <PortalShell title="Support" description="Reach the platform team for help with orders and account issues.">
+      <PortalShell title={t('portal.support_title')} description={t('portal.support_desc')}>
         <TicketsBody createLabel="New support ticket" />
       </PortalShell>
     </Suspense>
