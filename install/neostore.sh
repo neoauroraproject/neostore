@@ -192,6 +192,7 @@ ADMIN_NAME=$(env_quote "$admin_name")
 STORE_NAME=$(env_quote "$store_name")
 STORE_SLUG=$(env_quote "$store_slug")
 SEED_SUPER_ADMIN=true
+NEOSTORE_CHANNEL=latest
 NEOSTORE_VERSION=latest
 NEOSTORE_PULL_POLICY=always
 EOF
@@ -229,33 +230,78 @@ ${site_block} {
 EOF
 }
 
+set_env_kv() {
+  local key="$1"
+  local val="$2"
+  local envf="${3:-$INSTALL_DIR/.env}"
+  [[ -f "$envf" ]] || touch "$envf"
+  if grep -q "^${key}=" "$envf" 2>/dev/null; then
+    sed -i "s|^${key}=.*|${key}=${val}|" "$envf"
+  else
+    echo "${key}=${val}" >>"$envf"
+  fi
+}
+
+normalize_image_tag() {
+  local tag="${1:-latest}"
+  tag="${tag:-latest}"
+  if [[ "$tag" != "latest" && "$tag" != v* && "$tag" != master ]]; then
+    tag="v${tag}"
+  fi
+  echo "$tag"
+}
+
+pin_image_tag() {
+  local tag
+  tag="$(normalize_image_tag "${1:-latest}")"
+  set_env_kv NEOSTORE_CHANNEL "$tag"
+  set_env_kv NEOSTORE_VERSION "$tag"
+  set_env_kv NEOSTORE_PULL_POLICY always
+  export NEOSTORE_CHANNEL="$tag"
+  export NEOSTORE_VERSION="$tag"
+  export NEOSTORE_PULL_POLICY=always
+}
+
+ghcr_pull_hint() {
+  echo
+  echo "Images must be public (one-time), or set GHCR_TOKEN:"
+  echo "  https://github.com/users/neoauroraproject/packages/container/neostore-api/settings"
+  echo "  https://github.com/users/neoauroraproject/packages/container/neostore-storefront/settings"
+  echo "  https://github.com/users/neoauroraproject/packages/container/neostore-admin/settings"
+  echo "Set each package visibility to Public, then retry Update."
+  echo "CI status: https://github.com/neoauroraproject/neostore/actions"
+}
+
 compose_pull_up() {
-  local version="latest"
   if [[ -f "$INSTALL_DIR/.env" ]]; then
     # shellcheck disable=SC1091
     set -a; source "$INSTALL_DIR/.env"; set +a
-    version="${NEOSTORE_VERSION:-latest}"
   fi
-  export NEOSTORE_VERSION="$version"
+  local channel="${NEOSTORE_CHANNEL:-latest}"
+  export NEOSTORE_CHANNEL="$channel"
+  export NEOSTORE_VERSION="${NEOSTORE_VERSION:-$channel}"
   export NEOSTORE_PULL_POLICY="${NEOSTORE_PULL_POLICY:-always}"
 
-  # Optional: GHCR_TOKEN / GITHUB_TOKEN with read:packages if images are private
   if [[ -n "${GHCR_TOKEN:-${GITHUB_TOKEN:-}}" ]]; then
     log "Logging in to GHCR..."
     echo "${GHCR_TOKEN:-$GITHUB_TOKEN}" | docker login ghcr.io -u "${GHCR_USER:-neoauroraproject}" --password-stdin >/dev/null
   fi
 
-  log "Pulling pre-built images (tag: ${version}) from GHCR..."
+  log "Pulling pre-built images (channel: ${channel}) from GHCR..."
   if ! compose pull; then
-    err "Failed to pull images from ghcr.io"
-    echo
-    echo "Images must be public (one-time), or set GHCR_TOKEN:"
-    echo "  https://github.com/users/neoauroraproject/packages/container/neostore-api/settings"
-    echo "  https://github.com/users/neoauroraproject/packages/container/neostore-storefront/settings"
-    echo "  https://github.com/users/neoauroraproject/packages/container/neostore-admin/settings"
-    echo "Set each package visibility to Public, then retry Update."
-    echo "CI status: https://github.com/neoauroraproject/neostore/actions"
-    exit 1
+    if [[ "$channel" != "latest" ]]; then
+      warn "Tag ${channel} is not on GHCR (CI may have skipped it). Falling back to :latest"
+      pin_image_tag latest
+      if ! compose pull; then
+        err "Failed to pull images from ghcr.io"
+        ghcr_pull_hint
+        exit 1
+      fi
+    else
+      err "Failed to pull images from ghcr.io"
+      ghcr_pull_hint
+      exit 1
+    fi
   fi
   log "Starting stack (no local build)..."
   compose up -d --remove-orphans
@@ -264,12 +310,10 @@ compose_pull_up() {
 }
 
 ensure_version_in_env() {
-  if [[ -f "$INSTALL_DIR/.env" ]] && ! grep -q '^NEOSTORE_VERSION=' "$INSTALL_DIR/.env"; then
-    {
-      echo "NEOSTORE_VERSION=latest"
-      echo "NEOSTORE_PULL_POLICY=always"
-    } >>"$INSTALL_DIR/.env"
-  fi
+  [[ -f "$INSTALL_DIR/.env" ]] || return 0
+  grep -q '^NEOSTORE_CHANNEL=' "$INSTALL_DIR/.env" 2>/dev/null || echo "NEOSTORE_CHANNEL=latest" >>"$INSTALL_DIR/.env"
+  grep -q '^NEOSTORE_VERSION=' "$INSTALL_DIR/.env" 2>/dev/null || echo "NEOSTORE_VERSION=latest" >>"$INSTALL_DIR/.env"
+  grep -q '^NEOSTORE_PULL_POLICY=' "$INSTALL_DIR/.env" 2>/dev/null || echo "NEOSTORE_PULL_POLICY=always" >>"$INSTALL_DIR/.env"
 }
 
 do_install() {
@@ -362,29 +406,7 @@ do_update() {
   ensure_git
   cd "$INSTALL_DIR"
 
-  local target_version="${1:-}"
-  if [[ -z "$target_version" ]]; then
-    # Discover latest GitHub release when possible; fall back to .env / latest
-    local latest_tag=""
-    latest_tag="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
-      "https://api.github.com/repos/neoauroraproject/neostore/releases/latest" 2>/dev/null \
-      | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true)"
-    if [[ -n "$latest_tag" ]]; then
-      prompt "Version to deploy (GitHub latest = ${latest_tag})" "$latest_tag"
-      target_version="$REPLY"
-    else
-      if [[ -f .env ]]; then
-        # shellcheck disable=SC1091
-        set -a; source .env; set +a
-      fi
-      prompt "Version to deploy" "${NEOSTORE_VERSION:-latest}"
-      target_version="$REPLY"
-    fi
-  fi
-  target_version="${target_version:-latest}"
-  if [[ "$target_version" != "latest" && "$target_version" != v* ]]; then
-    target_version="v${target_version}"
-  fi
+  local requested="${1:-}"
 
   # Keep secrets; discard local edits to tracked installer files from previous install
   local env_bak=""
@@ -406,18 +428,20 @@ do_update() {
     cp -a "$env_bak" .env
     rm -f "$env_bak"
   fi
-  ensure_version_in_env
 
-  # Pin image tag for this update (entrypoint migrates DB on API boot)
-  if grep -q '^NEOSTORE_VERSION=' .env 2>/dev/null; then
-    sed -i "s|^NEOSTORE_VERSION=.*|NEOSTORE_VERSION=${target_version}|" .env
-  else
-    echo "NEOSTORE_VERSION=${target_version}" >>.env
+  # Re-exec the just-pulled installer so this machine always runs current update logic.
+  if [[ "${NEOSTORE_UPDATE_REEXEC:-}" != "1" && -x "$INSTALL_DIR/install/neostore.sh" ]]; then
+    export NEOSTORE_UPDATE_REEXEC=1
+    exec bash "$INSTALL_DIR/install/neostore.sh" update "${requested:-latest}"
   fi
-  if ! grep -q '^NEOSTORE_PULL_POLICY=' .env 2>/dev/null; then
-    echo "NEOSTORE_PULL_POLICY=always" >>.env
-  fi
-  export NEOSTORE_VERSION="$target_version"
+
+  # Menu / bare `update` tracks GHCR :latest (successful master builds).
+  # GitHub release tags (v0.10.0) are optional pins and often have no images if CI failed.
+  local target_version
+  target_version="$(normalize_image_tag "${requested:-latest}")"
+  ensure_version_in_env
+  pin_image_tag "$target_version"
+  log "Deploying GHCR channel ${target_version}"
 
   # Regenerate reverse-proxy config from saved domain settings
   if [[ -f .env ]]; then
@@ -448,7 +472,7 @@ do_update() {
     echo
     echo -e "  Shop:  ${BOLD}${PUBLIC_BASE_URL:-/}/${NC}"
     echo -e "  Admin: ${BOLD}${PUBLIC_BASE_URL:-}/admin${NC}"
-    echo -e "  Tag:   ${BOLD}${NEOSTORE_VERSION}${NC}"
+    echo -e "  Tag:   ${BOLD}${NEOSTORE_CHANNEL:-${NEOSTORE_VERSION}}${NC}"
   fi
 }
 
@@ -487,6 +511,8 @@ do_status() {
     echo "PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}"
     echo "ADMIN_EMAIL=${ADMIN_EMAIL:-}"
     echo "STORE_SLUG=${STORE_SLUG:-}"
+    echo "NEOSTORE_CHANNEL=${NEOSTORE_CHANNEL:-latest}"
+    echo "NEOSTORE_VERSION=${NEOSTORE_VERSION:-}"
   fi
 }
 
@@ -609,8 +635,8 @@ case "$cmd" in
   menu|"") main_menu ;;
   *)
     echo "Usage: $0 [menu|install|update [version]|uninstall|status|restart|logs|domain]"
-    echo "  update           Interactive / latest GitHub release"
-    echo "  update v0.4.1    Pin GHCR tag and recreate stack (DB migrates on API boot)"
+    echo "  update           Pull GHCR :latest (current master build) and recreate stack"
+    echo "  update v0.7.4    Pin a GHCR tag if that image exists (DB migrates on API boot)"
     exit 1
     ;;
 esac

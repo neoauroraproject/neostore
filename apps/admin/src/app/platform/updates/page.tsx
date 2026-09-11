@@ -24,7 +24,7 @@ export default function PlatformUpdatesPage() {
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
   const [data, setData] = useState<CheckResult | null>(null);
-  const [target, setTarget] = useState('');
+  const [target, setTarget] = useState('latest');
 
   async function refreshStatus(t: string) {
     const s = await api<CheckResult>('/admin/platform/updates', { token: t });
@@ -56,8 +56,8 @@ export default function PlatformUpdatesPage() {
         body: '{}',
       });
       setData(d);
-      setTarget(d.latest?.tag || 'latest');
-      setOk(d.updateAvailable ? `Update available: ${d.latest?.tag}` : 'You are on the latest release channel.');
+      setTarget('latest');
+      setOk('Ready to pull GHCR :latest (current master images).');
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -67,7 +67,7 @@ export default function PlatformUpdatesPage() {
 
   async function apply(version?: string) {
     if (!token) return;
-    const v = (version || target || data?.latest?.tag || 'latest').trim();
+    const v = (version || target || 'latest').trim();
     if (!confirm(`Pull and deploy ${v}? API will remigrate the database on boot.`)) return;
     setApplying(true);
     setError('');
@@ -94,7 +94,7 @@ export default function PlatformUpdatesPage() {
       <PageHeader
         eyebrow="System"
         title="System updates"
-        description="Check GitHub releases and deploy GHCR images. Database schema is applied automatically by the API entrypoint."
+        description="Pull the latest GHCR images from master. Database schema is applied automatically by the API on boot."
       />
       {loading ? <Skeleton height={180} radius={16} /> : null}
       {!loading ? (
@@ -103,7 +103,11 @@ export default function PlatformUpdatesPage() {
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <strong>Running</strong>
               <Badge tone="accent">{data?.currentTag || data?.currentVersion || '—'}</Badge>
-              {data?.updateAvailable ? <Badge>Update available</Badge> : <Badge tone="neutral">Channel OK</Badge>}
+              {data?.currentTag === 'latest' ? (
+                <Badge tone="neutral">Rolling channel</Badge>
+              ) : (
+                <Badge>Pinned</Badge>
+              )}
             </div>
             <p style={{ margin: 0, color: 'var(--ns-muted)', fontSize: 14 }}>
               Host updater: <strong>{host?.state || 'unknown'}</strong>
@@ -116,10 +120,10 @@ export default function PlatformUpdatesPage() {
               </Button>
               <Button
                 variant="secondary"
-                disabled={applying || !data?.latest?.tag}
-                onClick={() => apply(data?.latest?.tag)}
+                disabled={applying}
+                onClick={() => apply('latest')}
               >
-                {applying ? 'Queuing…' : `Update to ${data?.latest?.tag || 'latest'}`}
+                {applying ? 'Queuing…' : 'Update now (latest images)'}
               </Button>
             </div>
           </Card>
@@ -129,13 +133,14 @@ export default function PlatformUpdatesPage() {
             <Input
               value={target}
               onChange={(e) => setTarget(e.target.value)}
-              placeholder="v0.4.0 or latest"
+              placeholder="latest (recommended) or v0.7.4"
             />
             <Button variant="secondary" disabled={applying || !target.trim()} onClick={() => apply(target)}>
               Queue deploy
             </Button>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--ns-muted)' }}>
               CLI equivalent: <code>{data?.cliHint || 'sudo bash /opt/neostore/install/neostore.sh update'}</code>
+              . GitHub release tags are only used if that image actually exists on GHCR.
             </p>
           </Card>
 

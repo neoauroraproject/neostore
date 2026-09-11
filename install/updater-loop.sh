@@ -20,22 +20,26 @@ write_status() {
   printf '%s\n' "{\"state\":\"${state}\",\"message\":$(printf '%s' "$message" | sed 's/"/\\"/g; s/^/"/; s/$/"/'),\"version\":\"${version}\",\"at\":\"${now}\"}" >"$STATUS_FILE"
 }
 
-set_env_version() {
-  ver="$1"
+set_env_kv() {
+  key="$1"
+  val="$2"
   envf="${INSTALL_DIR}/.env"
   if [ ! -f "$envf" ]; then
-    echo "NEOSTORE_VERSION=${ver}" >"$envf"
-    echo "NEOSTORE_PULL_POLICY=always" >>"$envf"
+    echo "${key}=${val}" >"$envf"
     return
   fi
-  if grep -q '^NEOSTORE_VERSION=' "$envf"; then
-    sed -i "s|^NEOSTORE_VERSION=.*|NEOSTORE_VERSION=${ver}|" "$envf"
+  if grep -q "^${key}=" "$envf"; then
+    sed -i "s|^${key}=.*|${key}=${val}|" "$envf"
   else
-    echo "NEOSTORE_VERSION=${ver}" >>"$envf"
+    echo "${key}=${val}" >>"$envf"
   fi
-  if ! grep -q '^NEOSTORE_PULL_POLICY=' "$envf"; then
-    echo "NEOSTORE_PULL_POLICY=always" >>"$envf"
-  fi
+}
+
+set_env_version() {
+  ver="$1"
+  set_env_kv NEOSTORE_CHANNEL "$ver"
+  set_env_kv NEOSTORE_VERSION "$ver"
+  set_env_kv NEOSTORE_PULL_POLICY always
 }
 
 json_get() {
@@ -43,6 +47,15 @@ json_get() {
   key="$1"
   file="$2"
   sed -n "s/.*\"${key}\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$file" | head -n 1
+}
+
+pull_and_up() {
+  version="$1"
+  export NEOSTORE_CHANNEL="$version"
+  export NEOSTORE_VERSION="$version"
+  export NEOSTORE_PULL_POLICY=always
+  cd "$INSTALL_DIR"
+  docker compose -f "$COMPOSE_FILE" pull && docker compose -f "$COMPOSE_FILE" up -d --remove-orphans
 }
 
 apply_update() {
@@ -53,20 +66,22 @@ apply_update() {
   fi
   write_status applying "Pulling images for ${version}" "$version"
   set_env_version "$version"
-  export NEOSTORE_VERSION="$version"
-  export NEOSTORE_PULL_POLICY=always
 
-  cd "$INSTALL_DIR"
-  if ! docker compose -f "$COMPOSE_FILE" pull; then
-    write_status failed "docker compose pull failed for ${version}" "$version"
-    rm -f "$req"
-    return 1
-  fi
-  write_status applying "Recreating stack (API will migrate DB on boot)" "$version"
-  if ! docker compose -f "$COMPOSE_FILE" up -d --remove-orphans; then
-    write_status failed "docker compose up failed for ${version}" "$version"
-    rm -f "$req"
-    return 1
+  if ! pull_and_up "$version"; then
+    if [ "$version" != "latest" ]; then
+      write_status applying "Tag ${version} missing on GHCR — retrying :latest" "$version"
+      set_env_version latest
+      if ! pull_and_up latest; then
+        write_status failed "docker compose pull/up failed for latest" latest
+        rm -f "$req"
+        return 1
+      fi
+      version="latest"
+    else
+      write_status failed "docker compose pull/up failed for ${version}" "$version"
+      rm -f "$req"
+      return 1
+    fi
   fi
   docker image prune -f >/dev/null 2>&1 || true
   rm -f "$req"
@@ -78,7 +93,6 @@ write_status idle "Updater ready — waiting for panel or CLI request" ""
 echo "==> NeoStore updater watching ${REQUEST_FILE}"
 while true; do
   if [ -f "$REQUEST_FILE" ]; then
-    # avoid double-apply races
     pending="${REQUEST_FILE}.processing"
     if mv "$REQUEST_FILE" "$pending" 2>/dev/null; then
       apply_update "$pending" || true

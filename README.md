@@ -54,7 +54,14 @@ CI builds on every push to `master` **and** on version tags (`v*`).
 
 ```bash
 # In /opt/neostore/.env
-NEOSTORE_VERSION=v0.3.0
+NEOSTORE_CHANNEL=latest
+docker compose pull && docker compose up -d
+```
+
+Pin a GHCR tag only if that image exists (many GitHub releases never published images when CI failed):
+
+```bash
+NEOSTORE_CHANNEL=v0.7.4
 docker compose pull && docker compose up -d
 ```
 

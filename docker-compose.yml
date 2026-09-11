@@ -28,7 +28,7 @@ services:
       - neostore
 
   api:
-    image: ${NEOSTORE_IMAGE_API:-ghcr.io/neoauroraproject/neostore-api}:${NEOSTORE_VERSION:-latest}
+    image: ${NEOSTORE_IMAGE_API:-ghcr.io/neoauroraproject/neostore-api}:${NEOSTORE_CHANNEL:-latest}
     pull_policy: ${NEOSTORE_PULL_POLICY:-always}
     restart: unless-stopped
     env_file: .env
@@ -36,7 +36,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-neostore}:${POSTGRES_PASSWORD:-neostore}@postgres:5432/${POSTGRES_DB:-neostore}
       REDIS_URL: redis://redis:6379
       PORT: "4100"
-      NEOSTORE_VERSION: ${NEOSTORE_VERSION:-latest}
+      NEOSTORE_VERSION: ${NEOSTORE_CHANNEL:-latest}
       GITHUB_REPO: ${GITHUB_REPO:-neoauroraproject/neostore}
     volumes:
       - neostore_storage:/data/storage
@@ -77,7 +77,7 @@ services:
       - neostore
 
   storefront:
-    image: ${NEOSTORE_IMAGE_STOREFRONT:-ghcr.io/neoauroraproject/neostore-storefront}:${NEOSTORE_VERSION:-latest}
+    image: ${NEOSTORE_IMAGE_STOREFRONT:-ghcr.io/neoauroraproject/neostore-storefront}:${NEOSTORE_CHANNEL:-latest}
     pull_policy: ${NEOSTORE_PULL_POLICY:-always}
     restart: unless-stopped
     environment:
@@ -95,7 +95,7 @@ services:
       - "4102"
 
   admin:
-    image: ${NEOSTORE_IMAGE_ADMIN:-ghcr.io/neoauroraproject/neostore-admin}:${NEOSTORE_VERSION:-latest}
+    image: ${NEOSTORE_IMAGE_ADMIN:-ghcr.io/neoauroraproject/neostore-admin}:${NEOSTORE_CHANNEL:-latest}
     pull_policy: ${NEOSTORE_PULL_POLICY:-always}
     restart: unless-stopped
     environment:

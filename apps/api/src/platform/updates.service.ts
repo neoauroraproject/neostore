@@ -78,9 +78,7 @@ export class UpdatesService {
 
     const current = this.currentTag();
     const latestTag = latest.tag_name || '';
-    const currentNorm = this.currentVersion().replace(/^v/, '');
-    const latestNorm = latestTag.replace(/^v/, '');
-    const updateAvailable = Boolean(latestTag) && latestNorm !== currentNorm;
+    const rolling = 'latest';
 
     // Persist last check (best-effort)
     try {
@@ -106,6 +104,7 @@ export class UpdatesService {
     return {
       currentVersion: this.currentVersion(),
       currentTag: current,
+      rollingChannel: rolling,
       latest: {
         tag: latestTag,
         name: latest.name,
@@ -113,7 +112,7 @@ export class UpdatesService {
         publishedAt: latest.published_at,
         notes: (latest.body || '').slice(0, 4000),
       },
-      updateAvailable,
+      updateAvailable: true,
       releases: (releases || [])
         .filter((r) => r.tag_name)
         .map((r) => ({
@@ -124,9 +123,9 @@ export class UpdatesService {
         })),
       host: this.readHostStatus(),
       images: {
-        api: `ghcr.io/neoauroraproject/neostore-api:${latestTag || 'latest'}`,
-        storefront: `ghcr.io/neoauroraproject/neostore-storefront:${latestTag || 'latest'}`,
-        admin: `ghcr.io/neoauroraproject/neostore-admin:${latestTag || 'latest'}`,
+        api: `ghcr.io/neoauroraproject/neostore-api:${rolling}`,
+        storefront: `ghcr.io/neoauroraproject/neostore-storefront:${rolling}`,
+        admin: `ghcr.io/neoauroraproject/neostore-admin:${rolling}`,
       },
       cliHint: 'sudo bash /opt/neostore/install/neostore.sh update',
     };
